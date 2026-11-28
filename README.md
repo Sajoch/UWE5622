@@ -32,9 +32,11 @@ build/build.sh -c                       # only check that the tools are there
 
 **What the container needs:**
 
-- `make`, `aarch64-linux-gnu-gcc-14`, `aarch64-linux-gnu-strip`, `modinfo`
-  (kmod), `dpkg-deb`, `pahole` (dwarves), and optionally `git` for the
-  package version
+- `make`, `aarch64-linux-gnu-gcc-14` with a working aarch64 assembler,
+  `aarch64-linux-gnu-{strip,ld,objdump}`, `modinfo` (kmod), `dpkg-deb`,
+  `pahole` (dwarves), and optionally `git` for the package version
+  - amd64 machine: `gcc-14-aarch64-linux-gnu binutils-aarch64-linux-gnu`
+  - arm64 machine: the same, plus `binutils` (the native gcc runs plain `as`)
 - for downloading headers: apt with Debian trixie (+ `trixie-security`)
   sources and the arm64 architecture enabled (`dpkg --add-architecture arm64`)
 

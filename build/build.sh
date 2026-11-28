@@ -74,9 +74,28 @@ need modinfo kmod
 need dpkg-deb dpkg
 need pahole dwarves
 [ -n "$DEBDIR$KDIR" ] || need apt-get "apt (or use -d / -k)"
+need "${CROSS}ld" binutils-aarch64-linux-gnu
+need "${CROSS}objdump" binutils-aarch64-linux-gnu
+# The compiler must also find an aarch64 assembler. A cross gcc uses
+# /usr/aarch64-linux-gnu/bin/as (binutils-aarch64-linux-gnu); the native gcc
+# on an arm64 machine runs plain `as` (binutils).
+if [ ${#missing[@]} -eq 0 ]; then
+	t=$(mktemp -d)
+	echo 'int uwe5622_probe(void) { return 0; }' >"$t/t.c"
+	if ! "${CROSS}gcc-14" -c -o "$t/t.o" "$t/t.c" 2>"$t/err" ||
+	   ! "${CROSS}objdump" -f "$t/t.o" 2>/dev/null | grep -q aarch64; then
+		sed 's/^/  /' "$t/err" >&2
+		case $(uname -m) in
+		aarch64) hint="binutils (the native gcc runs plain 'as')" ;;
+		*) hint="binutils-aarch64-linux-gnu" ;;
+		esac
+		missing+=("an aarch64 assembler for ${CROSS}gcc-14 ($hint)")
+	fi
+	rm -rf "$t"
+fi
 if [ ${#missing[@]} -gt 0 ]; then
 	printf 'missing: %s\n' "${missing[@]}" >&2
-	die "install the tools above (see build/Dockerfile)"
+	die "install the packages above (see build/Dockerfile)"
 fi
 [ "$CHECK_ONLY" = 1 ] && { log "all tools found"; exit 0; }
 
