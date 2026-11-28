@@ -52,12 +52,17 @@ for m in uwe5622_bsp_sdio sprdwl_ng sprdbt_tty; do
 done
 echo "netdev driver: $(readlink /sys/class/net/$IF/device/driver 2>/dev/null || echo none)"
 for d in /sys/bus/sdio/devices/*; do
-	[ -e "$d" ] && echo "sdio ${d##*/}: vendor=$(cat "$d/vendor") device=$(cat "$d/device")"
+	[ -e "$d" ] || continue
+	echo "sdio ${d##*/}: vendor=$(cat "$d/vendor") device=$(cat "$d/device")"
+	# The host number differs between kernels (mmc0 on the vendor
+	# kernel, mmc1 on mainline): take it from the SDIO device name.
+	host=${d##*/}
+	host=${host%%:*}
+	[ -r /sys/kernel/debug/$host/ios ] && run cat /sys/kernel/debug/$host/ios
 done
-grep -l . /sys/kernel/debug/mmc1/ios >/dev/null 2>&1 && run cat /sys/kernel/debug/mmc1/ios
 
 sec "firmware / boot messages"
-dmesg | grep -iE 'uwe|sprd|unisoc|marlin|wcn|sdiohal|mmc1|firmware' | tail -40
+dmesg | grep -iE 'uwe|sprd|unisoc|marlin|wcn|sdiohal|mmc[0-9]|firmware' | tail -40
 
 sec "link"
 if ! ip link show $IF >/dev/null 2>&1; then
@@ -83,12 +88,24 @@ fi
 
 if [ -n "$SRV" ]; then
 	if have iperf3; then
+		# iperf3 -s serves one test at a time and can refuse the next
+		# connection right after a run: pause, and retry once.
+		ip3() {
+			local out
+			sleep 2
+			out=$(iperf3 -c "$SRV" "$@" 2>&1) || {
+				echo "(iperf3 failed, retrying in 5 s)"
+				sleep 5
+				out=$(iperf3 -c "$SRV" "$@" 2>&1)
+			}
+			echo "$out" | tail -4
+		}
 		sec "iperf3 TCP upload to $SRV (20s)"
-		iperf3 -c "$SRV" -t 20 | tail -4
+		ip3 -t 20
 		sec "iperf3 TCP download from $SRV (20s)"
-		iperf3 -c "$SRV" -t 20 -R | tail -4
+		ip3 -t 20 -R
 		sec "iperf3 UDP download 20 Mbit/s (jitter / loss)"
-		iperf3 -c "$SRV" -t 10 -u -b 20M -R | tail -4
+		ip3 -t 10 -u -b 20M -R
 	else
 		echo "iperf3 not installed (apt install iperf3)"
 	fi
