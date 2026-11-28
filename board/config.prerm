@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ]; then
+	systemctl disable uwe5622-wifi.service uwe5622-bluetooth.service >/dev/null 2>&1 || true
+fi
+exit 0

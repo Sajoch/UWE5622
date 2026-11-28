@@ -1,0 +1,132 @@
+#!/bin/bash
+# UWE5622 WiFi baseline test. Run as root on the board, ideally over the
+# UART console (the optional reconnect test drops the WiFi link).
+#
+# Usage: uwe5622-test [-t SECONDS] [-g PING_TARGET] [-s IPERF3_SERVER] [-r]
+#   -t  ping duration in seconds (default 60)
+#   -g  ping target (default: the default gateway)
+#   -s  iperf3 server for throughput tests (needs iperf3 on both ends;
+#       start `iperf3 -s` on the server)
+#   -r  reconnect test: disconnect and measure the time until the link is
+#       back (needs NetworkManager or wpa_supplicant to reconnect)
+#
+# The report is printed and saved to /var/tmp/uwe5622-test-<kernel>-<time>.log
+# Run it once on the current (vendor) kernel and once on the Debian kernel
+# with the same options, and compare the two logs.
+set -u
+
+T=60 GW='' SRV='' RECONNECT=0 IF=wlan0
+while getopts "t:g:s:rh" o; do
+	case $o in
+	t) T=$OPTARG ;;
+	g) GW=$OPTARG ;;
+	s) SRV=$OPTARG ;;
+	r) RECONNECT=1 ;;
+	*) sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 2 ;;
+	esac
+done
+[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
+
+LOG=/var/tmp/uwe5622-test-$(uname -r)-$(date +%Y%m%d-%H%M%S).log
+exec > >(tee "$LOG") 2>&1
+
+sec() { printf '\n===== %s =====\n' "$*"; }
+run() { echo "\$ $*"; "$@" 2>&1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+dmesg_mark=$(awk '{print $1}' /proc/uptime)
+
+sec "system"
+run uname -a
+echo "model: $(tr -d '\0' </proc/device-tree/model)"
+echo "cmdline: $(cat /proc/cmdline)"
+echo "uptime: $(uptime)"
+
+sec "driver"
+lsmod | grep -E '^(uwe5622_bsp_sdio|sprdwl_ng|sprdbt_tty|sunxi_addr|cfg80211|rfkill) ' || echo "no uwe5622 modules loaded"
+for m in uwe5622_bsp_sdio sprdwl_ng sprdbt_tty; do
+	[ -d /sys/module/$m ] || continue
+	f=$(modinfo -n $m 2>/dev/null)
+	echo "$m: $f"
+	[ -d /sys/module/$m/parameters ] &&
+		for p in /sys/module/$m/parameters/*; do echo "  ${p##*/}=$(cat "$p" 2>/dev/null)"; done
+done
+echo "netdev driver: $(readlink /sys/class/net/$IF/device/driver 2>/dev/null || echo none)"
+for d in /sys/bus/sdio/devices/*; do
+	[ -e "$d" ] && echo "sdio ${d##*/}: vendor=$(cat "$d/vendor") device=$(cat "$d/device")"
+done
+grep -l . /sys/kernel/debug/mmc1/ios >/dev/null 2>&1 && run cat /sys/kernel/debug/mmc1/ios
+
+sec "firmware / boot messages"
+dmesg | grep -iE 'uwe|sprd|unisoc|marlin|wcn|sdiohal|mmc1|firmware' | tail -40
+
+sec "link"
+if ! ip link show $IF >/dev/null 2>&1; then
+	echo "$IF does not exist"
+	exit 1
+fi
+run ip -br addr show $IF
+run iw dev $IF info
+run iw dev $IF link
+run iw dev $IF get power_save
+run iw reg get
+have iwconfig && run iwconfig $IF
+
+[ -n "$GW" ] || GW=$(ip route show default dev $IF 2>/dev/null | awk '{print $3; exit}')
+if [ -n "$GW" ]; then
+	sec "ping $GW for ${T}s (5/s)"
+	ping -i 0.2 -w "$T" -q "$GW" | tail -3
+	sec "idle ping $GW for ${T}s (1/s; shows power-save wakeup latency)"
+	ping -i 1 -w "$T" -q "$GW" | tail -3
+else
+	echo "no default gateway on $IF; skipping ping"
+fi
+
+if [ -n "$SRV" ]; then
+	if have iperf3; then
+		sec "iperf3 TCP upload to $SRV (20s)"
+		iperf3 -c "$SRV" -t 20 | tail -4
+		sec "iperf3 TCP download from $SRV (20s)"
+		iperf3 -c "$SRV" -t 20 -R | tail -4
+		sec "iperf3 UDP download 20 Mbit/s (jitter / loss)"
+		iperf3 -c "$SRV" -t 10 -u -b 20M -R | tail -4
+	else
+		echo "iperf3 not installed (apt install iperf3)"
+	fi
+fi
+
+if [ "$RECONNECT" = 1 ]; then
+	sec "reconnect"
+	start=$(date +%s.%N)
+	if have nmcli && nmcli -t -f DEVICE,STATE dev | grep -q "^$IF:connected"; then
+		con=$(nmcli -t -f GENERAL.CONNECTION dev show $IF | cut -d: -f2-)
+		run nmcli dev disconnect $IF
+		start=$(date +%s.%N)
+		run nmcli con up "$con"
+	else
+		run iw dev $IF disconnect
+		start=$(date +%s.%N)
+	fi
+	ok=0
+	for _ in $(seq 1 600); do
+		if iw dev $IF link | grep -q '^Connected' &&
+		   ip -4 addr show $IF | grep -q inet &&
+		   { [ -z "$GW" ] || ping -c1 -W1 "$GW" >/dev/null 2>&1; }; then
+			ok=1; break
+		fi
+		sleep 0.1
+	done
+	end=$(date +%s.%N)
+	if [ $ok = 1 ]; then
+		awk -v a="$start" -v b="$end" 'BEGIN { printf "link back after %.1f s\n", b - a }'
+	else
+		echo "link NOT back after 60 s"
+	fi
+fi
+
+sec "kernel warnings during this test and since boot"
+echo "since boot: $(dmesg | grep -ciE 'WARNING:|Call trace|BUG:|sdiohal.*err|sprdwl.*(fail|err|timeout)') suspicious lines"
+dmesg | awk -v m="$dmesg_mark" '{t=$0; sub(/^\[ */,"",t); split(t,a,"]"); if (a[1]+0 >= m) print}' |
+	grep -iE 'WARNING:|Call trace|BUG:|err|fail|timeout' | tail -30
+
+echo
+echo "report saved to $LOG"

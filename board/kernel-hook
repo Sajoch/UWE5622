@@ -1,0 +1,36 @@
+#!/bin/sh
+# Installed as /etc/kernel/postinst.d/zz-uwe5622 and postrm.d/zz-uwe5622.
+# Debian's kernel packages call these with the kernel version as $1.
+#  postinst: write the WiFi-patched dtb to /boot/dtbs/<ver>/allwinner/ and
+#            warn when no uwe5622-modules-<ver> is installed.
+#  postrm:   remove that dtb again.
+set -e
+ver=${1:-}
+DTB=sun50i-h618-orangepi-zero2w.dtb
+case "$ver" in *-arm64) ;; *) exit 0 ;; esac
+
+case "$0" in
+*/postrm.d/*)
+	rm -f "/boot/dtbs/$ver/allwinner/$DTB"
+	rmdir "/boot/dtbs/$ver/allwinner" "/boot/dtbs/$ver" 2>/dev/null || true
+	exit 0
+	;;
+esac
+
+# Package removed but conffile kept: do nothing.
+[ -x /usr/sbin/uwe5622-patch-dtb ] || exit 0
+[ -r "/usr/lib/linux-image-$ver/allwinner/$DTB" ] || exit 0
+
+/usr/sbin/uwe5622-patch-dtb --kernel "$ver" ||
+	echo "zz-uwe5622: WARNING: could not patch the dtb for $ver" >&2
+
+if [ ! -d "/lib/modules/$ver/updates/uwe5622" ]; then
+	cat >&2 <<MSG
+zz-uwe5622: WARNING: uwe5622-modules-$ver is not installed.
+zz-uwe5622: WiFi will not work after booting $ver. On the build server run
+zz-uwe5622:   build/build.sh $ver
+zz-uwe5622: and install uwe5622-modules-${ver}_*.deb here before rebooting
+zz-uwe5622: (ignore this if it is being installed in the same apt run).
+MSG
+fi
+exit 0

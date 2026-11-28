@@ -1,0 +1,100 @@
+#!/bin/sh
+# Add the UWE5622 SDIO WiFi wiring to Debian's Orange Pi Zero 2W device tree.
+#
+# Debian builds its dtbs without overlay symbols (no __symbols__), so a .dtbo
+# referencing &mmc1/&rtc/&pio cannot be applied. Instead this edits a copy of
+# the stock dtb with fdtput, resolving phandles from the dtb itself:
+#
+#   /wifi-pwrseq       mmc-pwrseq-simple: RTC 32 kHz fanout (ext_clock),
+#                      reset PG18 active-low, 200 ms post-power-on delay
+#   /soc/mmc@4021000   (mmc1) enabled, 4-bit, non-removable, vmmc = vcc-3v3,
+#                      vqmmc = AXP313 ALDO1 (1.8 V, also supplies port G)
+#
+# Same wiring as mainline's sun50i-h616-bigtreetech-cb1 and Armbian's
+# Zero 2W dts.
+#
+# Usage: uwe5622-patch-dtb <in.dtb> <out.dtb>
+#        uwe5622-patch-dtb --kernel <version>   (Debian layout, see below)
+#
+# --kernel reads  /usr/lib/linux-image-<version>/allwinner/<DTB>
+#          writes /boot/dtbs/<version>/allwinner/<DTB>
+set -eu
+
+DTB=sun50i-h618-orangepi-zero2w.dtb
+MMC1=/soc/mmc@4021000
+RTC=/soc/rtc@7000000
+PIO=/soc/pinctrl@300b000
+VCC3V3=/vcc3v3
+ALDO1=/soc/i2c@7081400/pmic@36/regulators/aldo1
+PWRSEQ=/wifi-pwrseq
+GPIO_ACTIVE_LOW=1
+PG=6           # port G
+PG18=18
+RTC_CLK_OSC32K_FANOUT=1
+
+die() { echo "uwe5622-patch-dtb: $*" >&2; exit 1; }
+
+if [ "${1:-}" = "--kernel" ]; then
+	[ $# -eq 2 ] || die "usage: $0 --kernel <version>"
+	in="/usr/lib/linux-image-$2/allwinner/$DTB"
+	out="/boot/dtbs/$2/allwinner/$DTB"
+else
+	[ $# -eq 2 ] || die "usage: $0 <in.dtb> <out.dtb> | --kernel <version>"
+	in=$1
+	out=$2
+fi
+[ -r "$in" ] || die "$in not found"
+
+for n in "$MMC1" "$RTC" "$PIO" "$VCC3V3" "$ALDO1"; do
+	fdtget "$in" "$n" compatible >/dev/null 2>&1 || \
+	fdtget -l "$in" "$n" >/dev/null 2>&1 || die "node $n missing in $in"
+done
+[ "$(fdtget -t s "$in" "$ALDO1" regulator-name)" = "vcc1v8" ] || \
+	die "$ALDO1 is not the 1.8 V vcc1v8 rail"
+
+tmp=$(mktemp "${out%/*}/.${out##*/}.XXXXXX" 2>/dev/null) || {
+	mkdir -p "${out%/*}"
+	tmp=$(mktemp "${out%/*}/.${out##*/}.XXXXXX")
+}
+trap 'rm -f "$tmp"' EXIT
+cp "$in" "$tmp"
+
+# Phandle of a node, creating one if it has none.
+next_phandle() {
+	dtc -I dtb -O dts "$tmp" 2>/dev/null |
+		sed -n 's/.*phandle = <\(0x[0-9a-f]*\)>;.*/\1/p' |
+		while read -r h; do printf '%d\n' "$h"; done |
+		sort -n | tail -1 | awk '{ print $1 + 1 }'
+}
+phandle() {
+	p=$(fdtget -t u "$tmp" "$1" phandle 2>/dev/null) || {
+		p=$(next_phandle)
+		fdtput -t u "$tmp" "$1" phandle "$p"
+	}
+	echo "$p"
+}
+
+rtc=$(phandle "$RTC")
+pio=$(phandle "$PIO")
+vcc3v3=$(phandle "$VCC3V3")
+aldo1=$(phandle "$ALDO1")
+
+fdtput -c "$tmp" "$PWRSEQ"
+fdtput -t s "$tmp" "$PWRSEQ" compatible "mmc-pwrseq-simple"
+fdtput -t u "$tmp" "$PWRSEQ" clocks "$rtc" "$RTC_CLK_OSC32K_FANOUT"
+fdtput -t s "$tmp" "$PWRSEQ" clock-names "ext_clock"
+fdtput -t u "$tmp" "$PWRSEQ" reset-gpios "$pio" "$PG" "$PG18" "$GPIO_ACTIVE_LOW"
+fdtput -t u "$tmp" "$PWRSEQ" post-power-on-delay-ms 200
+pwrseq=$(phandle "$PWRSEQ")
+
+fdtput -t u "$tmp" "$MMC1" vmmc-supply "$vcc3v3"
+fdtput -t u "$tmp" "$MMC1" vqmmc-supply "$aldo1"
+fdtput -t u "$tmp" "$MMC1" mmc-pwrseq "$pwrseq"
+fdtput -t u "$tmp" "$MMC1" bus-width 4
+fdtput -t x "$tmp" "$MMC1" non-removable
+fdtput -t s "$tmp" "$MMC1" status "okay"
+
+chmod 644 "$tmp"
+mv "$tmp" "$out"
+trap - EXIT
+echo "uwe5622-patch-dtb: wrote $out"

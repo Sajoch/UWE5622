@@ -1,0 +1,16 @@
+#!/bin/sh
+set -e
+DTB=sun50i-h618-orangepi-zero2w.dtb
+if [ "$1" = configure ]; then
+	for d in /usr/lib/linux-image-*/allwinner/$DTB; do
+		[ -e "$d" ] || continue
+		v=${d#/usr/lib/linux-image-}
+		v=${v%%/*}
+		/usr/sbin/uwe5622-patch-dtb --kernel "$v" ||
+			echo "uwe5622-config: WARNING: dtb patch failed for $v" >&2
+	done
+	[ -d /run/systemd/system ] && systemctl daemon-reload || true
+	# Skipped automatically on kernels without our modules (vendor kernel).
+	systemctl enable uwe5622-wifi.service >/dev/null 2>&1 || true
+fi
+exit 0

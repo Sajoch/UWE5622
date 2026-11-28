@@ -1,0 +1,19 @@
+[Unit]
+Description=UWE5622 Bluetooth (attach /dev/ttyBT0)
+ConditionPathIsDirectory=/lib/modules/%v/updates/uwe5622
+# Bluetooth shares the WCN firmware with WLAN: start it after WLAN.
+Requires=uwe5622-wifi.service
+After=uwe5622-wifi.service bluetooth.service
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+ExecStartPre=/sbin/modprobe sprdbt_tty
+ExecStartPre=/usr/bin/timeout 30 /bin/sh -c 'until [ -c /dev/ttyBT0 ]; do sleep 1; done'
+ExecStart=/usr/sbin/uwe5622-bt-attach
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

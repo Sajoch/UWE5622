@@ -1,0 +1,26 @@
+#!/bin/sh
+# Attach the UWE5622 Bluetooth controller on /dev/ttyBT0 with stock BlueZ.
+# sprdbt_tty (built with vendor init) sends the PSKEY/RF configuration when
+# rfkill unblocks it; if that fails the switch stays blocked and we exit 1
+# so systemd retries. Based on Armbian's aw859a-bt-attach.
+set -u
+dev=/dev/ttyBT0
+
+rfkill unblock all
+
+unblocked=0
+for r in /sys/class/rfkill/rfkill*; do
+	d="$(readlink "$r/device/driver" 2>/dev/null)"
+	[ "${d##*/}" = "mtty" ] || continue
+	[ "$(cat "$r/soft")" = "0" ] && [ "$(cat "$r/hard")" = "0" ] && unblocked=1
+done
+if [ "$unblocked" = "0" ]; then
+	echo "uwe5622-bt-attach: Bluetooth rfkill is blocked; vendor init failed, see dmesg." >&2
+	exit 1
+fi
+
+command -v btattach >/dev/null 2>&1 || {
+	echo "uwe5622-bt-attach: btattach not found (install bluez)." >&2
+	exit 1
+}
+exec btattach -B "$dev" -P h4
