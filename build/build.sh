@@ -1,49 +1,236 @@
-#!/bin/sh
-# Build the UWE5622 kernel modules and board packages for a Debian arm64
-# kernel, on an amd64 (or any) build server, in a Debian trixie container.
+#!/bin/bash
+# Build the UWE5622 modules and board packages for one Debian arm64 kernel.
 #
-# Usage: build/build.sh [KERNEL_VERSION|latest]
+# Runs directly in the current environment (e.g. inside your build
+# container); it starts no containers of its own and installs nothing
+# system-wide. Kernel headers are unpacked into a temporary directory.
 #
-#   KERNEL_VERSION  Debian kernel ABI name, as `uname -r` prints it on the
-#                   board, e.g. 6.12.118+deb13-arm64. Default: latest, the
-#                   version linux-image-arm64 currently points to in trixie /
-#                   trixie-security.
+# Usage: build/build.sh [options] [KERNEL_VERSION|latest]
 #
-# Environment:
-#   OUT          output directory (default: ./out)
-#   DOCKER       container CLI (default: docker; podman works too)
-#   DOCKER_OPTS  extra options for both `build` and `run` (e.g. --network host)
+#   KERNEL_VERSION  Debian kernel ABI name as `uname -r` prints it on the
+#                   board, e.g. 6.12.118+deb13-arm64. "latest" (default)
+#                   asks apt which version linux-image-arm64 points to.
 #
-# Output in $OUT:
+# Options:
+#   -o DIR   output directory (default: ./out)
+#   -d DIR   take the header .debs from DIR instead of `apt-get download`:
+#              linux-headers-<kver>_*_arm64.deb
+#              linux-headers-<base>-common_*_all.deb
+#              linux-kbuild-<base>_*_<build-arch>.deb
+#            (<base> is <kver> without -arm64). Use this when the container
+#            has no Debian apt sources with arm64 enabled.
+#   -k DIR   use an existing kernel headers/build tree instead (no
+#            download at all), e.g. /usr/src/linux-headers-<kver>
+#   -j N     parallel make jobs (default: nproc)
+#   -c       check tools and exit
+#
+# Environment: PKGVER (package version; default from git), CROSS_COMPILE
+# (default aarch64-linux-gnu-), CC.
+#
+# Tools needed: bash, make, aarch64-linux-gnu-gcc-14 (Debian's kernel
+# Makefile asks for exactly this name; override with CC=...),
+# aarch64-linux-gnu-strip, modinfo (kmod), dpkg-deb, pahole (dwarves; Debian
+# kernels have BTF), and apt-get unless -d/-k is given. build/Dockerfile
+# lists the Debian packages that provide them.
+#
+# Output in the output directory:
 #   uwe5622-modules-<kver>_<ver>_arm64.deb   the three .ko files for <kver>
-#   uwe5622-config_<ver>_all.deb             dtb patcher, services, modprobe
+#   uwe5622-config_<ver>_all.deb             services, modprobe options, tools
 #   build-<kver>.log                         full kbuild log
-#   sun50i-h618-orangepi-zero2w-<kver>.dtb   patched dtb (for inspection)
-set -eu
+set -euo pipefail
 
-KVER=${1:-latest}
-DOCKER=${DOCKER:-docker}
-DOCKER_OPTS=${DOCKER_OPTS:-}
 top=$(cd "$(dirname "$0")/.." && pwd)
-OUT=${OUT:-$top/out}
-mkdir -p "$OUT"
-OUT=$(cd "$OUT" && pwd)
+OUT=$top/out
+DEBDIR=
+KDIR=
+JOBS=$(nproc)
+CHECK_ONLY=0
+CROSS=${CROSS_COMPILE:-aarch64-linux-gnu-}
 
-# Package version: commits on this repo + short hash (+dirty marker).
-if git -C "$top" rev-parse HEAD >/dev/null 2>&1; then
-	n=$(git -C "$top" rev-list --count HEAD)
-	h=$(git -C "$top" rev-parse --short=8 HEAD)
+usage() { sed -n '2,/^set -euo/{/^set/d;s/^# \{0,1\}//p}' "$0"; exit 2; }
+log() { echo "==> $*"; }
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+while getopts "o:d:k:j:ch" o; do
+	case $o in
+	o) OUT=$OPTARG ;;
+	d) DEBDIR=$(cd "$OPTARG" && pwd) ;;
+	k) KDIR=$(cd "$OPTARG" && pwd) ;;
+	j) JOBS=$OPTARG ;;
+	c) CHECK_ONLY=1 ;;
+	*) usage ;;
+	esac
+done
+shift $((OPTIND - 1))
+KVER=${1:-latest}
+
+# --- tools ------------------------------------------------------------------
+missing=()
+need() { command -v "$1" >/dev/null 2>&1 || missing+=("$1 ($2)"); }
+need make make
+need "${CROSS}gcc-14" "gcc-aarch64-linux-gnu / gcc-14-aarch64-linux-gnu"
+need "${CROSS}strip" binutils-aarch64-linux-gnu
+need modinfo kmod
+need dpkg-deb dpkg
+need pahole dwarves
+[ -n "$DEBDIR$KDIR" ] || need apt-get "apt (or use -d / -k)"
+if [ ${#missing[@]} -gt 0 ]; then
+	printf 'missing: %s\n' "${missing[@]}" >&2
+	die "install the tools above (see build/Dockerfile)"
+fi
+[ "$CHECK_ONLY" = 1 ] && { log "all tools found"; exit 0; }
+
+# --- package version: commits + short hash (+dirty) ----------------------------
+# Override with PKGVER=... . safe.directory: the checkout is often owned by
+# another user when bind-mounted into a container.
+g() { git -c safe.directory="$top" -C "$top" "$@"; }
+if [ -n "${PKGVER:-}" ]; then
+	:
+elif command -v git >/dev/null && g rev-parse HEAD >/dev/null 2>&1; then
+	n=$(g rev-list --count HEAD)
+	h=$(g rev-parse --short=8 HEAD)
 	dirty=
-	git -C "$top" diff --quiet HEAD -- driver board build || dirty=.dirty
+	g diff --quiet HEAD -- driver board build 2>/dev/null || dirty=.dirty
 	PKGVER="0.$n+g$h$dirty"
 else
 	PKGVER="0.0+nogit"
+	log "warning: no git checkout; package version $PKGVER (set PKGVER=...)"
 fi
 
-# shellcheck disable=SC2086
-$DOCKER build $DOCKER_OPTS -t uwe5622-build "$top/build"
-# shellcheck disable=SC2086
-$DOCKER run --rm $DOCKER_OPTS \
-	-v "$top:/src:ro" -v "$OUT:/out" \
-	-e PKGVER="$PKGVER" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-	uwe5622-build /src/build/build-in-container.sh "$KVER"
+# --- apt index (only when apt is used) -------------------------------------------
+if [ -z "$DEBDIR$KDIR" ]; then
+	if [ "$(id -u)" = 0 ]; then
+		apt-get update -qq
+	else
+		log "not root: using apt's existing package lists (run apt-get update for new kernels)"
+	fi
+fi
+
+# --- kernel version -------------------------------------------------------------
+if [ "$KVER" = latest ]; then
+	[ -z "$KDIR$DEBDIR" ] || die "give the kernel version explicitly with -d / -k"
+	dep=$(apt-cache show linux-image-arm64:arm64 |
+	      sed -n 's/^Depends: \(linux-image-[^ ,]*\).*/\1/p' | head -1)
+	KVER=${dep#linux-image-}
+	KVER=${KVER%-unsigned}
+	[ -n "$KVER" ] || die "apt does not know linux-image-arm64:arm64 (arm64 architecture and trixie sources needed; or use -d / -k)"
+fi
+case "$KVER" in
+*-arm64) ;;
+*) die "kernel version must look like 6.12.118+deb13-arm64, got $KVER" ;;
+esac
+KBASE=${KVER%-arm64}
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+log "kernel $KVER, package version $PKGVER"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# --- kernel headers -------------------------------------------------------------
+# Debian's linux-headers-*-arm64 depends on the arm64-native gcc-14, so apt
+# cannot install it next to the cross compiler. Unpack the three packages
+# kbuild needs into $work/root instead; the arm64 tree uses the build-arch
+# linux-kbuild (fixdep, modpost, ...) through a relative symlink.
+if [ -z "$KDIR" ]; then
+	root=$work/root
+	if [ -z "$DEBDIR" ]; then
+		DEBDIR=$work/debs
+		mkdir "$DEBDIR"
+		(cd "$DEBDIR" && apt-get download -q \
+			"linux-headers-$KVER:arm64" \
+			"linux-headers-$KBASE-common" \
+			"linux-kbuild-$KBASE") 2>&1 |
+			grep -v '^W: Download is performed unsandboxed' || true
+	fi
+	for p in "linux-headers-${KVER}_*_arm64.deb" \
+	         "linux-headers-$KBASE-common_*_all.deb" \
+	         "linux-kbuild-${KBASE}_*.deb"; do
+		# shellcheck disable=SC2086
+		f=$(ls "$DEBDIR"/$p 2>/dev/null | head -1)
+		[ -n "$f" ] || die "$p not found in $DEBDIR"
+		dpkg-deb -x "$f" "$root"
+	done
+	KDIR=$root/usr/src/linux-headers-$KVER
+	# The arm64 tree includes the common Makefile by absolute path.
+	sed -i "s|^include /usr/src/|include $root/usr/src/|" "$KDIR/Makefile"
+	if command -v file >/dev/null &&
+	   ! file "$root/usr/lib/linux-kbuild-$KBASE/scripts/basic/fixdep" |
+	     grep -q "$(uname -m | sed 's/_/-/')"; then
+		log "warning: linux-kbuild tools may not match this machine ($(uname -m))"
+	fi
+fi
+[ -f "$KDIR/Module.symvers" ] || die "no Module.symvers in $KDIR"
+
+kcc=$(sed -n 's/^CONFIG_CC_VERSION_TEXT="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$KDIR/include/config/auto.conf")
+mycc=$("${CROSS}gcc-14" --version | head -1)
+[ "$kcc" = "$mycc" ] ||
+	log "warning: kernel built with '$kcc', building with '$mycc'"
+
+# --- modules --------------------------------------------------------------------
+# The CONFIG_* values reproduce what Armbian's in-kernel build gets from
+# Kconfig on sunxi (SPARD_WLAN_SUPPORT selects AW_WIFI_DEVICE_UWE5622 and
+# AW_BIND_VERIFY, BT_VENDOR_INIT defaults to y). Out of tree there is no
+# autoconf.h, so symbols tested in C (#if IS_ENABLED) also go in KCFLAGS.
+# AW_BIND_VERIFY answers the firmware's bind-verify handshake at boot
+# ("marlin_bind_verify" in dmesg); without it the chip stays in
+# SYNC_VERIFY_WAITING.
+cp -a "$top/driver" "$work/driver"
+log "building modules"
+make_args=(
+	-C "$KDIR" M="$work/driver" ARCH=arm64 CROSS_COMPILE="$CROSS"
+	CONFIG_AW_WIFI_DEVICE_UWE5622=y
+	CONFIG_WLAN_UWE5622=m
+	CONFIG_TTY_OVERY_SDIO=m
+	CONFIG_TTY_OVERY_SDIO_BT_VENDOR_INIT=y
+	KCFLAGS="-DCONFIG_AW_BIND_VERIFY=1 -DCONFIG_TTY_OVERY_SDIO_BT_VENDOR_INIT=1"
+)
+[ -n "${CC:-}" ] && make_args+=(CC="$CC")
+buildlog=$OUT/build-$KVER.log
+if ! make -j"$JOBS" "${make_args[@]}" modules >"$buildlog" 2>&1; then
+	grep -E 'error|undefined' "$buildlog" | head -20 >&2
+	die "module build failed, see $buildlog"
+fi
+grep -q 'undefined!' "$buildlog" && die "unresolved symbols, see $buildlog"
+log "$(grep -c 'warning:' "$buildlog" || true) compiler warnings (see $buildlog)"
+
+mods=(unisocwcn/uwe5622_bsp_sdio.ko unisocwifi/sprdwl_ng.ko tty-sdio/sprdbt_tty.ko)
+pkg=$work/pkg-modules
+dest=$pkg/lib/modules/$KVER/updates/uwe5622
+mkdir -p "$dest"
+chmod 755 "$pkg"
+for m in "${mods[@]}"; do
+	f=$work/driver/$m
+	[ -f "$f" ] || die "$m was not built"
+	vm=$(modinfo -F vermagic "$f")
+	[ "${vm%% *}" = "$KVER" ] || die "$m vermagic '$vm' does not match $KVER"
+	"${CROSS}strip" --strip-debug -o "$dest/${m##*/}" "$f"
+done
+
+# --- uwe5622-modules-<kver> -------------------------------------------------------
+mkdir -p "$pkg/DEBIAN"
+cat >"$pkg/DEBIAN/control" <<EOF
+Package: uwe5622-modules-$KVER
+Version: $PKGVER
+Architecture: arm64
+Maintainer: uwe5622 builder <root@localhost>
+Depends: linux-image-$KVER | linux-image-$KVER-unsigned, uwe5622-config
+Section: kernel
+Priority: optional
+Description: UWE5622 WiFi/Bluetooth modules for Linux $KVER
+ uwe5622_bsp_sdio, sprdwl_ng and sprdbt_tty for the Unisoc UWE5622 combo
+ chip on the Orange Pi Zero 2W, built against Debian's $KVER headers.
+EOF
+for s in postinst postrm; do
+	printf '#!/bin/sh\nset -e\nif [ -d /lib/modules/%s ]; then depmod -a %s; fi\n' \
+		"$KVER" "$KVER" >"$pkg/DEBIAN/$s"
+	chmod 755 "$pkg/DEBIAN/$s"
+done
+dpkg-deb --root-owner-group -Zxz -b "$pkg" \
+	"$OUT/uwe5622-modules-${KVER}_${PKGVER}_arm64.deb" >/dev/null
+
+# --- uwe5622-config ---------------------------------------------------------------
+"$top/build/mkconfigdeb.sh" "$PKGVER" "$OUT"
+
+log "done:"
+ls -l "$OUT"

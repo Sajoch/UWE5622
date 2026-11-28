@@ -5,25 +5,61 @@ Run Debian's stock arm64 kernel (`linux-image-arm64`) on the Orange Pi Zero 2W
 
 Mainline Linux has no driver for the UWE5622. This repo builds the
 community-maintained out-of-tree driver against Debian's exact kernel headers
-on a build server, packages it as `.deb`s, and wires the chip into Debian's
-device tree. Nothing is compiled on the board.
+on a build server and packages it as `.deb`s. Nothing is compiled on the
+board. A manual tool adds the WiFi wiring to Debian's device tree.
 
 | Path | What |
 |---|---|
 | `driver/` | Driver source, imported unmodified from [armbian/uwe5622](https://github.com/armbian/uwe5622) (see `driver/UPSTREAM`) |
-| `build/` | Container + scripts that cross-compile and package for one Debian kernel version |
-| `board/` | Files installed on the board: dtb patcher, kernel hook, systemd units, test script |
+| `build/` | `build.sh` (cross-compile + package for one Debian kernel), example `Dockerfile` |
+| `board/` | Files installed on the board: systemd units, kernel hook, test script, manual dtb patcher |
 
 ## Build (on the build server)
 
-Needs Docker or Podman. Any CPU architecture; the build cross-compiles.
+`build/build.sh` runs directly where you start it, normally inside your own
+build container. It doesn't start containers and doesn't install anything
+system-wide: the kernel headers are unpacked into a temporary directory.
 
 ```bash
-build/build.sh                          # latest trixie kernel
+build/build.sh                          # latest trixie kernel (asks apt)
 ```
 ```bash
 build/build.sh 6.12.118+deb13-arm64     # a specific one (`uname -r` on the board)
 ```
+```bash
+build/build.sh -c                       # only check that the tools are there
+```
+
+**What the container needs:**
+
+- `make`, `aarch64-linux-gnu-gcc-14`, `aarch64-linux-gnu-strip`, `modinfo`
+  (kmod), `dpkg-deb`, `pahole` (dwarves), and optionally `git` for the
+  package version
+- for downloading headers: apt with Debian trixie (+ `trixie-security`)
+  sources and the arm64 architecture enabled (`dpkg --add-architecture arm64`)
+
+`build/Dockerfile` is a working example with all of these. Run as root,
+`build.sh` refreshes apt's package lists itself; as another user it uses the
+lists already there.
+
+**Without Debian apt sources in the container,** download the three header
+packages some other way and pass the directory with `-d`:
+
+```bash
+build/build.sh -d /path/to/debs 6.12.118+deb13-arm64
+```
+
+The directory must contain:
+
+- `linux-headers-<kver>_*_arm64.deb`
+- `linux-headers-<base>-common_*_all.deb`
+- `linux-kbuild-<base>_*_<arch of the build machine>.deb`
+
+`<base>` is `<kver>` without `-arm64`. Alternatively, `-k DIR` points at an
+already unpacked headers tree.
+
+Other options: `-o DIR` (output, default `./out`), `-j N`, and the
+environment variables `PKGVER`, `CROSS_COMPILE`, `CC`.
 
 Output in `out/`:
 
@@ -31,9 +67,6 @@ Output in `out/`:
   `sprdwl_ng.ko` and `sprdbt_tty.ko` in `/lib/modules/<kernel>/updates/uwe5622/`
 - `uwe5622-config_<ver>_all.deb`: kernel-independent board setup (below)
 - `build-<kernel>.log`: the full kbuild log
-- `sun50i-h618-orangepi-zero2w-<kernel>.dtb`: the patched dtb, for inspection
-
-Use `DOCKER=podman`, `OUT=dir` or `DOCKER_OPTS=...` to adjust.
 
 **Every Debian kernel update needs a new modules package**, because Debian
 gives each kernel version its own ABI name (`6.12.N+deb13-arm64`). The
@@ -42,26 +75,45 @@ board's kernel hook prints a warning when a kernel is installed without one.
 ### How the build works
 
 - Debian's `linux-headers-*-arm64` package depends on the arm64-native
-  compiler, so apt can't install it next to the amd64 cross compiler. The
-  build unpacks the three packages kbuild needs instead:
+  compiler, so apt can't install it next to the cross compiler. The build
+  unpacks the three packages kbuild needs into a temporary directory instead:
   - the arm64 headers
   - the `-common` headers
-  - the **amd64** `linux-kbuild`
+  - the `linux-kbuild` tools built for the build machine's own architecture
+
+  It then rewrites the one absolute path in the arm64 headers' `Makefile`.
 - The compiler is Debian trixie's `aarch64-linux-gnu-gcc-14`, the same one
   that built the kernel.
 - The `CONFIG_*` values reproduce Armbian's in-kernel sunxi build, including
   `AW_BIND_VERIFY` (the firmware's bind-verify handshake at boot) and the
   in-kernel Bluetooth vendor init. Armbian's `dkms.conf` leaves out both.
-- The build fails on unresolved symbols or a kernel version mismatch. It then
-  runs the dtb patcher against that kernel's real dtb, so a device-tree layout
-  change shows up on the server, not on the board.
+- The build fails on unresolved symbols or a kernel version mismatch.
 
 ## Device tree
 
 Debian's `sun50i-h618-orangepi-zero2w.dtb` leaves `mmc1` (the SDIO bus to
-the WiFi chip) disabled, and it's built without `__symbols__`, so overlays
-(`.dtbo`) can't be applied to it. `uwe5622-patch-dtb` edits a copy with
-`fdtput` instead, finding the phandles in the dtb itself. It adds:
+the WiFi chip) disabled, so the chip is never found until that changes.
+Nothing in these packages touches the dtb automatically; you decide which dtb
+the board boots.
+
+`uwe5622-patch-dtb` (in `uwe5622-config`, needs `device-tree-compiler`) is a
+manual tool for this. Debian's dtbs are built without `__symbols__`, so
+overlays (`.dtbo`) can't be applied to them; the tool edits a copy with
+`fdtput` instead, finding the phandles in the dtb itself:
+
+```bash
+uwe5622-patch-dtb in.dtb out.dtb
+```
+```bash
+uwe5622-patch-dtb --kernel 6.12.118+deb13-arm64
+```
+
+The `--kernel` form reads
+`/usr/lib/linux-image-<kernel>/allwinner/sun50i-h618-orangepi-zero2w.dtb` and
+writes `/boot/dtbs/<kernel>/allwinner/sun50i-h618-orangepi-zero2w.dtb`. Run it
+again after each kernel update if you use it.
+
+It adds:
 
 - `/wifi-pwrseq`: `mmc-pwrseq-simple`, with the RTC 32 kHz fanout as
   `ext_clock`, reset on PG18 active-low, and a 200 ms post-power-on delay
@@ -72,15 +124,34 @@ This matches mainline's `sun50i-h616-bigtreetech-cb1` and Armbian's Zero 2W
 dts. One difference from Armbian: Armbian names the clock `osc32k-out`, which
 `mmc-pwrseq-simple` ignores, so the 32 kHz clock is never enabled there.
 
-The kernel hook writes the result to
-`/boot/dtbs/<kernel>/allwinner/sun50i-h618-orangepi-zero2w.dtb` on every
-kernel install. This is the same layout `flash-kernel` uses.
+The same nodes, written as dts source for your own dtb:
+
+```dts
+wifi_pwrseq: wifi-pwrseq {
+	compatible = "mmc-pwrseq-simple";
+	clocks = <&rtc CLK_OSC32K_FANOUT>;
+	clock-names = "ext_clock";
+	reset-gpios = <&pio 6 18 GPIO_ACTIVE_LOW>;	/* PG18 */
+	post-power-on-delay-ms = <200>;
+};
+
+&mmc1 {
+	vmmc-supply = <&reg_vcc3v3>;
+	vqmmc-supply = <&reg_aldo1>;
+	mmc-pwrseq = <&wifi_pwrseq>;
+	bus-width = <4>;
+	non-removable;
+	status = "okay";
+};
+```
 
 ## On the board
 
 `uwe5622-config` installs:
 
-- `/usr/sbin/uwe5622-patch-dtb`, plus `/etc/kernel/{postinst,postrm}.d/zz-uwe5622`
+- `/etc/kernel/postinst.d/zz-uwe5622`: only warns when a new kernel has no
+  matching modules package; it changes nothing
+- `/usr/sbin/uwe5622-patch-dtb`: the manual dtb tool (above)
 - `uwe5622-wifi.service` (enabled): `modprobe sprdwl_ng`, which also loads
   the firmware. It only runs on kernels that have the modules in
   `/lib/modules/<kernel>/updates/uwe5622`, so the vendor kernel isn't affected.
@@ -114,6 +185,15 @@ apt install linux-image-6.12.118+deb13-arm64
 ```
 ```bash
 apt install ./uwe5622-config_*.deb ./uwe5622-modules-6.12.118+deb13-arm64_*.deb
+```
+
+Then provide a dtb with `mmc1` enabled, for example:
+
+```bash
+apt install device-tree-compiler
+```
+```bash
+uwe5622-patch-dtb --kernel 6.12.118+deb13-arm64
 ```
 
 ### First boot (manually, from the U-Boot prompt over UART)
