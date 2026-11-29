@@ -29,5 +29,5 @@ RUN rm -f /etc/apt/sources.list && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
       make bc kmod dpkg-dev device-tree-compiler binutils-aarch64-linux-gnu \
-      file dwarves git && \
+      file dwarves git reprepro gnupg && \
     rm -rf /var/lib/apt/lists/*

@@ -21,6 +21,9 @@
 #            has no Debian apt sources with arm64 enabled.
 #   -k DIR   use an existing kernel headers/build tree instead (no
 #            download at all), e.g. /usr/src/linux-headers-<kver>
+#   -V VER   version of Debian's linux-image-arm64 that depends on this
+#            kernel (e.g. 6.12.118-1); looked up with apt-cache when omitted.
+#            Needed with -d / -k when apt has no Debian sources.
 #   -j N     parallel make jobs (default: nproc)
 #   -c       check tools and exit
 #
@@ -35,15 +38,19 @@
 # lists the Debian packages that provide them.
 #
 # Output in the output directory:
-#   uwe5622-modules-<kver>_<ver>_arm64.deb   the three .ko files for <kver>
-#   uwe5622-config_<ver>_all.deb             services, modprobe options, tools
-#   build-<kver>.log                         full kbuild log
+#   uwe5622-modules-<kver>_<ver>_arm64.deb          the three .ko files for <kver>
+#   uwe5622-modules-arm64_<debver>+uwe<ver>_arm64.deb   the package to install:
+#        services, settings, tools; depends on the modules above and on
+#        exactly linux-image-arm64 (= <debver>), see build/mkmetadeb.sh
+#   build-<kver>.log                                full kbuild log
 set -euo pipefail
+umask 022
 
 top=$(cd "$(dirname "$0")/.." && pwd)
 OUT=$top/out
 DEBDIR=
 KDIR=
+DEBVER=
 JOBS=$(nproc)
 CHECK_ONLY=0
 CROSS=${CROSS_COMPILE:-aarch64-linux-gnu-}
@@ -52,8 +59,9 @@ usage() { sed -n '2,/^set -euo/{/^set/d;s/^# \{0,1\}//p}' "$0"; exit 2; }
 log() { echo "==> $*"; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-while getopts "o:d:k:j:ch" o; do
+while getopts "o:d:k:V:j:ch" o; do
 	case $o in
+	V) DEBVER=$OPTARG ;;
 	o) OUT=$OPTARG ;;
 	d) DEBDIR=$(cd "$OPTARG" && pwd) ;;
 	k) KDIR=$(cd "$OPTARG" && pwd) ;;
@@ -140,9 +148,16 @@ case "$KVER" in
 *) die "kernel version must look like 6.12.118+deb13-arm64, got $KVER" ;;
 esac
 KBASE=${KVER%-arm64}
+if [ -z "$DEBVER" ] && command -v apt-cache >/dev/null; then
+	# the linux-image-arm64 version whose Depends names this kernel
+	DEBVER=$(apt-cache show linux-image-arm64:arm64 2>/dev/null | awk -v k="linux-image-$KVER" '
+		/^Version:/ { v = $2 }
+		/^Depends:/ && index($0, k " ") { print v; exit }')
+fi
+[ -n "$DEBVER" ] || die "cannot find the linux-image-arm64 version for $KVER; pass it with -V"
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
-log "kernel $KVER, package version $PKGVER"
+log "kernel $KVER (linux-image-arm64 $DEBVER), package version $PKGVER"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -232,12 +247,14 @@ Package: uwe5622-modules-$KVER
 Version: $PKGVER
 Architecture: arm64
 Maintainer: uwe5622 builder <root@localhost>
-Depends: linux-image-$KVER | linux-image-$KVER-unsigned, uwe5622-config
+Depends: linux-image-$KVER | linux-image-$KVER-unsigned
 Section: kernel
 Priority: optional
 Description: UWE5622 WiFi/Bluetooth modules for Linux $KVER
  uwe5622_bsp_sdio, sprdwl_ng and sprdbt_tty for the Unisoc UWE5622 combo
  chip on the Orange Pi Zero 2W, built against Debian's $KVER headers.
+ Install uwe5622-modules-arm64, which pulls in the modules package for
+ the current kernel and loads the modules at boot.
 EOF
 for s in postinst postrm; do
 	printf '#!/bin/sh\nset -e\nif [ -d /lib/modules/%s ]; then depmod -a %s; fi\n' \
@@ -247,8 +264,8 @@ done
 dpkg-deb --root-owner-group -Zxz -b "$pkg" \
 	"$OUT/uwe5622-modules-${KVER}_${PKGVER}_arm64.deb" >/dev/null
 
-# --- uwe5622-config ---------------------------------------------------------------
-"$top/build/mkconfigdeb.sh" "$PKGVER" "$OUT"
+# --- uwe5622-modules-arm64 ----------------------------------------------------------
+"$top/build/mkmetadeb.sh" "$PKGVER" "$OUT" "$KVER" "$DEBVER"
 
 log "done:"
 ls -l "$OUT"

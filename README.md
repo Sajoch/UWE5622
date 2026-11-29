@@ -12,6 +12,7 @@ board. A manual tool adds the WiFi wiring to Debian's device tree.
 |---|---|
 | `driver/` | Driver source, imported from [armbian/uwe5622](https://github.com/armbian/uwe5622) (see `driver/UPSTREAM`), with the changes listed below |
 | `build/` | `build.sh` (cross-compile + package for one Debian kernel), example `Dockerfile` |
+| `repo/` | `publish.sh`, `update.sh`: signed private apt repository (reprepro) |
 | `board/` | Files installed on the board: systemd units, kernel hook, test script, manual dtb patcher |
 
 ## Build (on the build server)
@@ -60,19 +61,26 @@ The directory must contain:
 `<base>` is `<kver>` without `-arm64`. Alternatively, `-k DIR` points at an
 already unpacked headers tree.
 
-Other options: `-o DIR` (output, default `./out`), `-j N`, and the
-environment variables `PKGVER`, `CROSS_COMPILE`, `CC`.
+Other options: `-o DIR` (output, default `./out`), `-V VER` (the
+`linux-image-arm64` version for this kernel, looked up with apt if omitted;
+needed with `-d`/`-k`), `-j N`, and the environment variables `PKGVER`,
+`CROSS_COMPILE`, `CC`, `ALLOW_WARNINGS`.
 
 Output in `out/`:
 
-- `uwe5622-modules-<kernel>_<ver>_arm64.deb`: `uwe5622_bsp_sdio.ko`,
-  `sprdwl_ng.ko` and `sprdbt_tty.ko` in `/lib/modules/<kernel>/updates/uwe5622/`
-- `uwe5622-config_<ver>_all.deb`: kernel-independent board setup (below)
+- `uwe5622-modules-<kernel>_<ver>_arm64.deb`: only `uwe5622_bsp_sdio.ko`,
+  `sprdwl_ng.ko` and `sprdbt_tty.ko`, in `/lib/modules/<kernel>/updates/uwe5622/`
+- `uwe5622-modules-arm64_<debver>+uwe<ver>_arm64.deb`: **the package to
+  install**. It holds everything that isn't kernel-specific (below) and
+  depends on the modules package above and on exactly the
+  `linux-image-arm64` version `<debver>` they were built for
 - `build-<kernel>.log`: the full kbuild log
 
 **Every Debian kernel update needs a new modules package**, because Debian
-gives each kernel version its own ABI name (`6.12.N+deb13-arm64`). The
-board's kernel hook prints a warning when a kernel is installed without one.
+gives each kernel version its own ABI name (`6.12.N+deb13-arm64`). Because
+`uwe5622-modules-arm64` depends on the exact `linux-image-arm64` version,
+apt and unattended-upgrades hold a kernel update back until the matching
+driver package is available (see *Private repository* below).
 
 ### How the build works
 
@@ -100,7 +108,7 @@ the WiFi chip) disabled, so the chip is never found until that changes.
 Nothing in these packages touches the dtb automatically; you decide which dtb
 the board boots.
 
-`uwe5622-patch-dtb` (in `uwe5622-config`, needs `device-tree-compiler`) is a
+`uwe5622-patch-dtb` (in `uwe5622-modules-arm64`, needs `device-tree-compiler`) is a
 manual tool for this. Debian's dtbs are built without `__symbols__`, so
 overlays (`.dtbo`) can't be applied to them; the tool edits a copy with
 `fdtput` instead, finding the phandles in the dtb itself:
@@ -170,9 +178,79 @@ test-applies it with `fdtoverlay`:
 overlay/mkoverlay.sh /usr/lib/linux-image-<kver>/allwinner/sun50i-h618-orangepi-zero2w.dtb
 ```
 
+## Private repository and unattended upgrades
+
+The intended setup: the build server publishes the packages to a signed
+private apt repository, and the board installs `uwe5622-modules-arm64` from
+it. Kernel updates then go like this:
+
+1. Debian publishes a new kernel (a new `linux-image-arm64` version).
+   Upgrading it would break `uwe5622-modules-arm64`'s exact dependency, so
+   apt and unattended-upgrades **keep the kernel back**; nothing is removed.
+2. The build server builds and publishes the driver for that kernel
+   (`repo/update.sh`, e.g. from a daily timer).
+3. The next unattended-upgrades run upgrades `linux-image-arm64` and
+   `uwe5622-modules-arm64` **together**, which installs the new kernel and its
+   modules. Older kernels keep their modules: apt treats
+   `*-modules-<kernel version>` packages as part of that kernel and removes
+   them only together with it.
+
+This was tested with real `unattended-upgrade` runs against a fake
+Debian-Security repository and a repository made with `repo/publish.sh`.
+
+### On the build server
+
+Once, create a signing key (no passphrase, for unattended use):
+
+```bash
+gpg --batch --passphrase '' --quick-gen-key 'uwe5622 archive <you@example.org>' ed25519 sign never
+gpg --export 'uwe5622 archive' > uwe5622-archive.gpg
+```
+
+Then, in the build container (it needs `reprepro`, the key's `GNUPGHOME`,
+and the repository directory mounted):
+
+```bash
+SIGN_WITH='uwe5622 archive' repo/update.sh /srv/uwe5622-repo
+```
+
+`repo/update.sh` builds for the newest Debian kernel unless the repository
+already has it, and publishes with `repo/publish.sh`. That script creates the
+repository on first use (`Origin: uwe5622`, codename `trixie`) and refuses
+packages built from uncommitted changes. Run it daily, so security kernels
+are held back for at most a day. Serve `/srv/uwe5622-repo` with any web
+server.
+
+### On the board
+
+Once, with the public key copied to the board:
+
+```bash
+install -D -m 644 uwe5622-archive.gpg /etc/apt/keyrings/uwe5622-archive.gpg
+```
+```bash
+cat > /etc/apt/sources.list.d/uwe5622.sources <<'SRC'
+Types: deb
+URIs: https://your-server/uwe5622-repo
+Suites: trixie
+Components: main
+Signed-By: /etc/apt/keyrings/uwe5622-archive.gpg
+SRC
+```
+```bash
+apt update && apt install uwe5622-modules-arm64 unattended-upgrades
+```
+
+The package adds `/etc/apt/apt.conf.d/52uwe5622-unattended-upgrades`, which
+allows the `origin=uwe5622` repository. Debian's default configuration
+already allows the security repository the kernels come from. Rebooting into
+a new kernel is up to you (`Unattended-Upgrade::Automatic-Reboot`), and the
+boot setup must use the new kernel, for example via the `/boot/vmlinuz` and
+`/boot/initrd.img` symlinks Debian maintains.
+
 ## On the board
 
-`uwe5622-config` installs:
+`uwe5622-modules-arm64` installs (besides depending on the modules):
 
 - `/etc/kernel/postinst.d/zz-uwe5622`: only warns when a new kernel has no
   matching modules package; it changes nothing
@@ -190,6 +268,8 @@ overlay/mkoverlay.sh /usr/lib/linux-image-<kver>/allwinner/sun50i-h618-orangepi-
 - `/etc/modprobe.d/uwe5622.conf`: `sprdwl_ng disable_powersave=1`
   ([armbian/uwe5622#28](https://github.com/armbian/uwe5622/issues/28))
 - `/usr/sbin/uwe5622-test`: the baseline test, see below
+- `/etc/apt/apt.conf.d/52uwe5622-unattended-upgrades`: the repository origin
+  for unattended-upgrades (above)
 
 Firmware isn't packaged. The driver loads the files the vendor image already
 has, through the kernel's firmware loader (`request_firmware()`), trying
@@ -218,8 +298,10 @@ Then:
 apt install linux-image-6.12.118+deb13-arm64
 ```
 ```bash
-apt install ./uwe5622-config_*.deb ./uwe5622-modules-6.12.118+deb13-arm64_*.deb
+apt install ./uwe5622-modules-arm64_*.deb ./uwe5622-modules-6.12.118+deb13-arm64_*.deb
 ```
+
+(Or `apt install uwe5622-modules-arm64` from the private repository.)
 
 Then provide a dtb with `mmc1` enabled, for example:
 
