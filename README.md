@@ -147,6 +147,27 @@ wifi_pwrseq: wifi-pwrseq {
 };
 ```
 
+### Overlay
+
+`overlay/sun50i-h618-orangepi-zero2w-uwe5622.dtbo` (source: `.dts` next to
+it) does the same as `uwe5622-patch-dtb`, but as an overlay applied at boot,
+for example with U-Boot's `fdt apply`. Debian's dtbs have no `__symbols__`,
+so labels can't be used:
+
+- nodes are targeted by path (`target-path`)
+- the two supply regulators are defined inside the overlay
+- the pin controller (reset GPIO) and the RTC (32 kHz clock) are referenced
+  by their numeric phandles in the base dtb
+
+The committed file was generated from the `6.12.118+deb13-arm64` dtb
+(pinctrl `0xf`, RTC `0xa`). Phandle numbers can change between kernels, so
+regenerate and check the overlay against each kernel's dtb. The script also
+test-applies it with `fdtoverlay`:
+
+```bash
+overlay/mkoverlay.sh /usr/lib/linux-image-<kver>/allwinner/sun50i-h618-orangepi-zero2w.dtb
+```
+
 ## On the board
 
 `uwe5622-config` installs:
