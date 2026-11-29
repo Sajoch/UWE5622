@@ -1863,11 +1863,18 @@ bool sprdwl_scan_retry_event(struct sprdwl_vif *vif, bool error)
 {
 	struct sprdwl_priv *priv = vif->priv;
 	bool consumed = false;
+	const char *why = NULL;
 
 	spin_lock_bh(&priv->scan_lock);
-	if (!priv->scan_request || priv->scan_vif != vif ||
-	    priv->scan_request != priv->scan_retry_request)
+	if (!priv->scan_request) {
+		why = priv->sched_scan_request ? "it is a scheduled scan" :
+						 "no scan request is pending";
 		goto out;
+	}
+	if (priv->scan_vif != vif || priv->scan_request != priv->scan_retry_request) {
+		why = "the pending request is not the last one sent";
+		goto out;
+	}
 
 	switch (priv->scan_retry_state) {
 	case SPRDWL_SCAN_RETRY_IDLE:
@@ -1877,8 +1884,10 @@ bool sprdwl_scan_retry_event(struct sprdwl_vif *vif, bool error)
 		}
 		if (!priv->scan_orphan_jiffies ||
 		    time_after(jiffies, priv->scan_orphan_jiffies +
-					SPRDWL_SCAN_ORPHAN_WINDOW))
+					SPRDWL_SCAN_ORPHAN_WINDOW)) {
+			why = "no scan was aborted in the last 5 s";
 			break;
+		}
 		priv->scan_retry_first = jiffies;
 		priv->scan_retry_state = SPRDWL_SCAN_RETRY_WAITING;
 		mod_delayed_work(system_wq, &priv->scan_retry_work,
@@ -1899,8 +1908,10 @@ bool sprdwl_scan_retry_event(struct sprdwl_vif *vif, bool error)
 			break;
 		}
 		if (time_after(jiffies, priv->scan_retry_first +
-					SPRDWL_SCAN_RETRY_WINDOW))
+					SPRDWL_SCAN_RETRY_WINDOW)) {
+			why = "gave up after 4 s of re-sending";
 			break;
+		}
 		priv->scan_retry_state = SPRDWL_SCAN_RETRY_WAITING;
 		mod_delayed_work(system_wq, &priv->scan_retry_work,
 				 SPRDWL_SCAN_RETRY_DELAY);
@@ -1909,6 +1920,8 @@ bool sprdwl_scan_retry_event(struct sprdwl_vif *vif, bool error)
 	}
 out:
 	spin_unlock_bh(&priv->scan_lock);
+	if (error && why)
+		netdev_info(vif->ndev, "scan error not retried: %s\n", why);
 	return consumed;
 }
 

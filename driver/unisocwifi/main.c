@@ -352,8 +352,10 @@ static int sprdwl_close(struct net_device *ndev)
 	 * that, so a rejection of the next scan is retried instead of failing
 	 * (see sprdwl_scan_retry_event()).
 	 */
-	if (vif->priv->scan_request && vif->priv->scan_vif == vif)
+	if (vif->priv->scan_request && vif->priv->scan_vif == vif) {
 		vif->priv->scan_orphan_jiffies = jiffies ?: 1;
+		netdev_info(ndev, "interface closed during a scan; the firmware keeps scanning\n");
+	}
 	sprdwl_scan_done(vif, true);
 	sprdwl_sched_scan_done(vif, true);
 	netif_stop_queue(ndev);
