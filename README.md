@@ -282,7 +282,11 @@ reconnects the link, so run it from the UART console.
      `.ini` now go through `request_firmware()`, and the image is kept in RAM
      for later power-ups. This also fixes a free of that RAM copy that broke
      the next power-up.
-   - bind as a proper `sdio_driver` instead of a self-registered platform device
+   - bind as a proper `sdio_driver` instead of a self-registered platform
+     device. Postponed until after Stage 2: `sdiohal` already is an
+     `sdio_driver` (registered at the first power-up), and the platform layer
+     on top is the WiFi/BT/GNSS power state machine, which will be much
+     smaller once the USB/PCIe/GNSS code is gone.
    - (MAC address from the SoC serial ID: dropped, the chip's own address is fine)
 2. **Remove dead code:** other chips and buses (USB, PCIe, GNSS), procfs
    debug, platform `#ifdef`s. Put kernel-version compatibility in one place.
@@ -291,7 +295,10 @@ reconnects the link, so run it from the UART console.
    firmware crash, regulatory domain, based on the test results. Known so far:
    - closing the interface doesn't stop a running firmware scan, so the next
      scan fails (`sprdwl_event_scan_done error`); this makes NetworkManager's
-     MAC randomisation cost about 5 s per reconnect
+     MAC randomisation cost about 5 s per reconnect. **Fix in testing:** a scan
+     rejected within 5 s of such an abort is re-sent (every 200 ms, at most
+     4 s, or as soon as the old scan reports done) instead of failing.
+     Until it's confirmed on hardware, `90-uwe5622.conf` stays.
    - `tx_addba failed, reason=1` retried and logged every 3 s, indefinitely
    - idle latency spikes, possibly from wpa_supplicant's background scans
 4. **Optional:** a native HCI Bluetooth driver instead of the tty plus `btattach`.

@@ -230,6 +230,34 @@ struct sprdwl_priv {
 	struct cfg80211_scan_request *scan_request;
 	struct timer_list scan_timer;
 
+	/*
+	 * The driver cannot abort a scan in the firmware: closing the
+	 * interface (e.g. NetworkManager changing the MAC) only completes the
+	 * cfg80211 request, and the firmware rejects the next scan with
+	 * SPRDWL_SCAN_ERROR until the old one ends. scan_orphan_jiffies marks
+	 * such an abort; a rejected scan shortly after it is re-sent by
+	 * scan_retry_work instead of failing (wpa_supplicant would wait ~5 s).
+	 * Parameters of the current request are kept for that; scan_retry_*
+	 * is protected by scan_retry_lock, scan_retry_state by scan_lock.
+	 */
+	unsigned long scan_orphan_jiffies;	/* 0: none */
+	struct delayed_work scan_retry_work;
+	struct mutex scan_retry_lock;
+	struct cfg80211_scan_request *scan_retry_request;
+	enum {
+		SPRDWL_SCAN_RETRY_IDLE,
+		SPRDWL_SCAN_RETRY_WAITING,	/* rejected, re-send scheduled */
+		SPRDWL_SCAN_RETRY_SENT,		/* re-sent, result is ours */
+	} scan_retry_state;
+	unsigned long scan_retry_first;		/* jiffies of the first rejection */
+	unsigned int scan_retry_count;
+	u8 scan_retry_ctx_id;
+	u32 scan_retry_channels;
+	int scan_retry_ssids_len;
+	u8 *scan_retry_ssids;
+	u16 scan_retry_n_5g;
+	u16 scan_retry_chns_5g[64];
+
 	/* schedule scan */
 	spinlock_t sched_scan_lock;
 	struct sprdwl_vif *sched_scan_vif;

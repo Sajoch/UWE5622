@@ -1809,6 +1809,109 @@ void sprdwl_scan_timeout(unsigned long data)
 	spin_unlock_bh(&priv->scan_lock);
 }
 
+#define SPRDWL_SCAN_ORPHAN_WINDOW	(5 * HZ)	/* after the abort */
+#define SPRDWL_SCAN_RETRY_DELAY		msecs_to_jiffies(200)
+#define SPRDWL_SCAN_RETRY_WINDOW	(4 * HZ)	/* after 1st rejection */
+
+static void sprdwl_scan_retry_work(struct work_struct *work)
+{
+	struct sprdwl_priv *priv = container_of(to_delayed_work(work),
+						struct sprdwl_priv,
+						scan_retry_work);
+	struct sprdwl_vif *vif;
+	bool send;
+	int ret;
+
+	mutex_lock(&priv->scan_retry_lock);
+	spin_lock_bh(&priv->scan_lock);
+	vif = priv->scan_vif;
+	send = vif && priv->scan_request &&
+	       priv->scan_request == priv->scan_retry_request &&
+	       priv->scan_retry_state == SPRDWL_SCAN_RETRY_WAITING;
+	if (send)
+		priv->scan_retry_state = SPRDWL_SCAN_RETRY_SENT;
+	spin_unlock_bh(&priv->scan_lock);
+
+	if (send) {
+		priv->scan_retry_count++;
+		netdev_info(vif->ndev,
+			    "scan rejected while the firmware finishes an aborted scan, re-sending (%u)\n",
+			    priv->scan_retry_count);
+		ret = sprdwl_scan(priv, priv->scan_retry_ctx_id,
+				  priv->scan_retry_channels,
+				  priv->scan_retry_ssids_len,
+				  priv->scan_retry_ssids,
+				  priv->scan_retry_n_5g,
+				  priv->scan_retry_chns_5g);
+		if (ret) {
+			netdev_err(vif->ndev, "scan re-send failed (%d)\n", ret);
+			sprdwl_scan_done(vif, true);
+		}
+	}
+	mutex_unlock(&priv->scan_retry_lock);
+}
+
+/*
+ * Called for SPRDWL_SCAN_DONE / SPRDWL_SCAN_ERROR before the normal
+ * handling. Returns true when the event was consumed here:
+ *  - ERROR soon after an aborted scan (or for a re-sent scan, within the
+ *    retry window): keep the request and re-send it shortly;
+ *  - DONE while a re-send is pending: that is the old scan ending, so the
+ *    firmware is free; re-send now.
+ */
+bool sprdwl_scan_retry_event(struct sprdwl_vif *vif, bool error)
+{
+	struct sprdwl_priv *priv = vif->priv;
+	bool consumed = false;
+
+	spin_lock_bh(&priv->scan_lock);
+	if (!priv->scan_request || priv->scan_vif != vif ||
+	    priv->scan_request != priv->scan_retry_request)
+		goto out;
+
+	switch (priv->scan_retry_state) {
+	case SPRDWL_SCAN_RETRY_IDLE:
+		if (!error) {
+			priv->scan_orphan_jiffies = 0;
+			break;
+		}
+		if (!priv->scan_orphan_jiffies ||
+		    time_after(jiffies, priv->scan_orphan_jiffies +
+					SPRDWL_SCAN_ORPHAN_WINDOW))
+			break;
+		priv->scan_retry_first = jiffies;
+		priv->scan_retry_state = SPRDWL_SCAN_RETRY_WAITING;
+		mod_delayed_work(system_wq, &priv->scan_retry_work,
+				 SPRDWL_SCAN_RETRY_DELAY);
+		consumed = true;
+		break;
+	case SPRDWL_SCAN_RETRY_WAITING:
+		/* The aborted scan finished: the firmware is free now. */
+		if (!error) {
+			priv->scan_orphan_jiffies = 0;
+			mod_delayed_work(system_wq, &priv->scan_retry_work, 0);
+		}
+		consumed = true;
+		break;
+	case SPRDWL_SCAN_RETRY_SENT:
+		if (!error) {
+			priv->scan_orphan_jiffies = 0;
+			break;
+		}
+		if (time_after(jiffies, priv->scan_retry_first +
+					SPRDWL_SCAN_RETRY_WINDOW))
+			break;
+		priv->scan_retry_state = SPRDWL_SCAN_RETRY_WAITING;
+		mod_delayed_work(system_wq, &priv->scan_retry_work,
+				 SPRDWL_SCAN_RETRY_DELAY);
+		consumed = true;
+		break;
+	}
+out:
+	spin_unlock_bh(&priv->scan_lock);
+	return consumed;
+}
+
 static int sprdwl_cfg80211_scan(struct wiphy *wiphy,
 				struct cfg80211_scan_request *request)
 {
@@ -1974,9 +2077,29 @@ static int sprdwl_cfg80211_scan(struct wiphy *wiphy,
 	/*init scan list*/
 	init_scan_list(vif);
 
+	/* Keep the parameters: sprdwl_scan_retry_work() may re-send them. */
+	mutex_lock(&priv->scan_retry_lock);
+	kfree(priv->scan_retry_ssids);
+	priv->scan_retry_ssids = NULL;
+	if (scan_ssids_len)
+		priv->scan_retry_ssids = kmemdup(ssids_ptr, scan_ssids_len,
+						 GFP_KERNEL);
+	priv->scan_retry_ssids_len =
+		priv->scan_retry_ssids ? scan_ssids_len : 0;
+	priv->scan_retry_ctx_id = vif->ctx_id;
+	priv->scan_retry_channels = channels;
+	priv->scan_retry_n_5g = min_t(u16, n_5g_chn,
+				      ARRAY_SIZE(priv->scan_retry_chns_5g));
+	memcpy(priv->scan_retry_chns_5g, chns_5g,
+	       priv->scan_retry_n_5g * sizeof(chns_5g[0]));
+	priv->scan_retry_request = request;
+	priv->scan_retry_count = 0;
+	mutex_unlock(&priv->scan_retry_lock);
+
 	spin_lock_bh(&priv->scan_lock);
 	priv->scan_request = request;
 	priv->scan_vif = vif;
+	priv->scan_retry_state = SPRDWL_SCAN_RETRY_IDLE;
 	spin_unlock_bh(&priv->scan_lock);
 	wl_debug("%s:scan request addr:%p", __func__, request);
 	mod_timer(&priv->scan_timer,
@@ -4549,6 +4672,8 @@ struct sprdwl_priv *sprdwl_core_create(enum sprdwl_hw_type type,
 
 	priv->if_ops = ops;
 
+	INIT_DELAYED_WORK(&priv->scan_retry_work, sprdwl_scan_retry_work);
+	mutex_init(&priv->scan_retry_lock);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	timer_setup(&priv->scan_timer, sprdwl_scan_timeout, 0);
 #else
@@ -4575,8 +4700,13 @@ struct sprdwl_priv *sprdwl_core_create(enum sprdwl_hw_type type,
 
 void sprdwl_core_free(struct sprdwl_priv *priv)
 {
-	if (priv)
+	if (priv) {
+		/* before sprdwl_cmd_deinit(): the work sends commands */
+		cancel_delayed_work_sync(&priv->scan_retry_work);
+		kfree(priv->scan_retry_ssids);
+		priv->scan_retry_ssids = NULL;
 		sprdwl_deinit_work(priv);
+	}
 	sprdwl_cmd_deinit();
 	if (priv) {
 		struct wiphy *wiphy = priv->wiphy;

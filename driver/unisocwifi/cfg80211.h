@@ -192,6 +192,7 @@ void sprdwl_scan_timeout(struct timer_list *t);
 void sprdwl_scan_timeout(unsigned long data);
 #endif
 void sprdwl_scan_done(struct sprdwl_vif *vif, bool abort);
+bool sprdwl_scan_retry_event(struct sprdwl_vif *vif, bool error);
 void sprdwl_sched_scan_done(struct sprdwl_vif *vif, bool abort);
 void sprdwl_report_scan_result(struct sprdwl_vif *vif, u16 chan, s16 rssi,
 			       u8 *frame, u16 len);

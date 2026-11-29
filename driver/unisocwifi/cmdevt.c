@@ -2636,6 +2636,10 @@ void sprdwl_event_scan_done(struct sprdwl_vif *vif, u8 *data, u16 len)
 	    (struct sprdwl_event_scan_done *)data;
 	u8 bucket_id = 0;
 
+	if ((p->type == SPRDWL_SCAN_DONE || p->type == SPRDWL_SCAN_ERROR) &&
+	    sprdwl_scan_retry_event(vif, p->type == SPRDWL_SCAN_ERROR))
+		return;
+
 	switch (p->type) {
 	case SPRDWL_SCAN_DONE:
 		sprdwl_scan_done(vif, false);
