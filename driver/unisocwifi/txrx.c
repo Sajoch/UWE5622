@@ -46,7 +46,6 @@ int sprdwl_send_data(struct sprdwl_vif *vif, struct sprdwl_msg_buf *msg,
 
 	if (sprdwl_intf_fill_msdu_dscr(vif, skb, SPRDWL_TYPE_DATA, offset))
 		return -EPERM;
-#ifdef OTT_UWE
 	skb_push(skb, 3);
 	if ((unsigned long)skb->data & 0x3) {
 		if (!skb_pad(skb, 8)) {
@@ -60,7 +59,6 @@ int sprdwl_send_data(struct sprdwl_vif *vif, struct sprdwl_msg_buf *msg,
 			return -1;
 		}
 	}
-#endif
 	sprdwl_fill_msg(msg, skb, skb->data, skb->len);
 
 	if (sprdwl_filter_send_tcp_ack(vif->priv, msg, buf, plen))
@@ -79,22 +77,6 @@ int sprdwl_send_data(struct sprdwl_vif *vif, struct sprdwl_msg_buf *msg,
 	return ret;
 }
 
-#if defined FPGA_LOOPBACK_TEST
-int sprdwl_send_data_fpga_test(struct sprdwl_priv *priv,
-				struct sprdwl_msg_buf *msg,
-				struct sk_buff *skb, u8 type, u8 offset)
-{
-	int ret = 0;
-
-	sprdwl_intf_fill_msdu_dscr_test(priv, skb, type, offset);
-	msg->type = type;
-
-	sprdwl_fill_msg(msg, skb, skb->data, skb->len);
-	ret = sprdwl_intf_tx(priv, msg);
-
-	return ret;
-}
-#endif
 
 int sprdwl_send_cmd(struct sprdwl_priv *priv, struct sprdwl_msg_buf *msg)
 {
@@ -226,10 +208,6 @@ void sprdwl_rx_skb_process(struct sprdwl_priv *priv, struct sk_buff *skb)
 
 err:
 	dev_kfree_skb(skb);
-#if defined(MORE_DEBUG)
-	intf->stats.rx_errors++;
-	intf->stats.rx_dropped++;
-#endif
 }
 unsigned short sprdwl_rx_data_process(struct sprdwl_priv *priv,
 				      unsigned char *msg)

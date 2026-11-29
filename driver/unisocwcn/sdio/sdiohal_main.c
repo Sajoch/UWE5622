@@ -41,29 +41,15 @@
 #include "sdiohal.h"
 #include "wcn_glb.h"
 
-#ifdef CONFIG_HISI_BOARD
-#include "mach/hardware.h"
-#endif
 
-#ifdef CONFIG_AML_BOARD
-#include <linux/amlogic/aml_gpio_consumer.h>
-
-extern int wifi_irq_num(void);
-extern int wifi_irq_trigger_level(void);
-extern void sdio_reinit(void);
-extern void sdio_clk_always_on(int on);
-extern void sdio_set_max_reqsz(unsigned int size);
-#endif
 
 //#ifdef CONFIG_RK_BOARD
 //extern int rockchip_wifi_set_carddetect(int val);
 //#endif
 
-#ifdef CONFIG_AW_BOARD
 extern int sunxi_wlan_get_bus_index(void);
 extern int sunxi_wlan_get_oob_irq(void);
 extern int sunxi_wlan_get_oob_irq_flags(void);
-#endif
 
 #ifndef MMC_CAP2_SDIO_IRQ_NOTHREAD
 #define MMC_CAP2_SDIO_IRQ_NOTHREAD (1 << 17)
@@ -693,17 +679,6 @@ void sdiohal_dump_aon_reg(void)
 
 	sdiohal_info("sdio dump_aon_reg entry\n");
 
-#ifndef CONFIG_CHECK_DRIVER_BY_CHIPID
-#ifdef CONFIG_UWE5623
-	sdiohal_dump_debug_bus();
-	return;
-#endif
-#else /*CONFIG_CHECK_DRIVER_BY_CHIPID*/
-	if (wcn_get_chip_model() == WCN_CHIP_MARLIN3E) {
-		sdiohal_dump_debug_bus();
-		return;
-	}
-#endif
 
 	for (i = 0; i <= CP_128BIT_SIZE; i++) {
 		sdiohal_aon_readb(CP_PMU_STATUS + i, &reg_buf[i]);
@@ -855,18 +830,7 @@ int sdiohal_readl(unsigned int system_addr, void *buf)
 #endif
 
 	sdiohal_resume_check();
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	/* If defined this macro, the driver will read chipid register firstly.
-	 * Because sleep and wakeup function need to know register address
-	 * by chipid. Because of getting slp_mgr.drv_slp_lock mutex lock,
-	 * this logic will cause deadlock.
-	 */
-	if ((!IS_BYPASS_WAKE(system_addr)) &&
-		(system_addr != CHIPID_REG_M3E) &&
-		(system_addr != CHIPID_REG_M3_M3L))
-#else
 	if (!IS_BYPASS_WAKE(system_addr))
-#endif
 		sdiohal_cp_rx_wakeup(DT_READL);
 	sdiohal_op_enter();
 	ret = sdiohal_dt_set_addr(system_addr);
@@ -884,18 +848,7 @@ int sdiohal_readl(unsigned int system_addr, void *buf)
 
 	sdio_release_host(p_data->sdio_func[FUNC_1]);
 	sdiohal_op_leave();
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	/* If defined this macro, the driver will read chipid register firstly.
-	 * Because sleep and wakeup function need to know register address
-	 * by chipid. Because of getting slp_mgr.drv_slp_lock mutex lock,
-	 * this logic will cause deadlock.
-	 */
-	if ((!IS_BYPASS_WAKE(system_addr)) &&
-		(system_addr != CHIPID_REG_M3E) &&
-		(system_addr != CHIPID_REG_M3_M3L))
-#else
 	if (!IS_BYPASS_WAKE(system_addr))
-#endif
 		sdiohal_cp_rx_sleep(DT_READL);
 	if (ret != 0) {
 		sdiohal_err("dt readl fail ret:%d, system_addr=0x%x\n",
@@ -1228,18 +1181,6 @@ static int sdiohal_host_irq_init(unsigned int irq_gpio_num)
 
 	sdiohal_debug("%s enter\n", __func__);
 
-#ifdef CONFIG_AML_BOARD
-	/* As for amlogic platform, gpio trigger type low will request fail. */
-	p_data->irq_num = wifi_irq_num();
-	if (wifi_irq_trigger_level() == GPIO_IRQ_LOW)
-		p_data->irq_trigger_type = IRQF_TRIGGER_LOW;
-	else
-		p_data->irq_trigger_type = IRQF_TRIGGER_HIGH;
-	sdiohal_info("%s sdio gpio irq num:%d, trigger_type:%s\n",
-		     __func__, p_data->irq_num,
-		     ((p_data->irq_trigger_type == IRQF_TRIGGER_LOW) ?
-		     "low" : "high"));
-#else
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
 	if (IS_ERR_OR_NULL(desc))
 		return ret;
@@ -1271,7 +1212,6 @@ static int sdiohal_host_irq_init(unsigned int irq_gpio_num)
 	p_data->irq_num = gpio_to_irq(irq_gpio_num);
 	p_data->irq_trigger_type = IRQF_TRIGGER_HIGH;
 #endif
-#endif
 
 	return ret;
 }
@@ -1299,126 +1239,27 @@ static int sdiohal_get_dev_func(struct sdio_func *func)
 	return 0;
 }
 
-#ifdef CONFIG_WCN_PARSE_DTS
-static struct mmc_host *sdiohal_dev_get_host(struct device_node *np_node)
-{
-	void *drv_data;
-	struct mmc_host *host_mmc;
-	struct platform_device *pdev;
-
-	pdev = of_find_device_by_node(np_node);
-	if (pdev == NULL) {
-		sdiohal_err("sdio dev get platform device failed!!!");
-		return NULL;
-	}
-
-	drv_data = platform_get_drvdata(pdev);
-	if (drv_data == NULL) {
-		sdiohal_err("sdio dev get drv data failed!!!");
-		return NULL;
-	}
-
-	host_mmc = drv_data;
-	sdiohal_info("host_mmc:%p private data:0x%lx containerof:%p\n",
-		     host_mmc, *(host_mmc->private),
-		     container_of(drv_data, struct mmc_host, private));
-
-	if (*(host_mmc->private) == (unsigned long)host_mmc)
-		return host_mmc;
-	else
-		return container_of(drv_data, struct mmc_host, private);
-}
-#endif
 
 static int sdiohal_parse_dt(void)
 {
 	struct sdiohal_data_t *p_data = sdiohal_get_data();
-#ifdef CONFIG_WCN_PARSE_DTS
-	struct device_node *np;
-	struct device_node *sdio_node;
-
-	np = of_find_node_by_name(NULL, "uwe-bsp");
-	if (!np) {
-		sdiohal_err("dts node not found");
-		return -1;
-	}
-#endif
 
 	/* adma_tx_enable and adma_rx_enable */
-#ifdef CONFIG_SDIO_TX_ADMA_MODE
 	p_data->adma_tx_enable = true;
-#endif
-#ifdef CONFIG_WCN_PARSE_DTS
-	if (of_get_property(np, "adma-tx", NULL))
-		p_data->adma_tx_enable = true;
-#endif
 
-#ifdef CONFIG_SDIO_RX_ADMA_MODE
 	p_data->adma_rx_enable = true;
-#endif
-#ifdef CONFIG_WCN_PARSE_DTS
-	if (of_get_property(np, "adma-rx", NULL))
-		p_data->adma_rx_enable = true;
-#endif
 
 	/* power seq */
-#ifdef CONFIG_SDIO_PWRSEQ
-	p_data->pwrseq = true;
-#endif
-#ifdef CONFIG_WCN_PARSE_DTS
-	if (of_get_property(np, "pwrseq", NULL))
-		p_data->pwrseq = true;
-#endif
 
 	/* irq type */
-#ifdef CONFIG_SDIO_INBAND_INT
 	p_data->irq_type = SDIOHAL_RX_INBAND_IRQ;
-#elif defined(CONFIG_SDIO_INBAND_POLLING)
-	p_data->irq_type = SDIOHAL_RX_POLLING;
-#else
-	p_data->irq_type = SDIOHAL_RX_EXTERNAL_IRQ;
-#endif
-#ifdef CONFIG_WCN_PARSE_DTS
-	if (of_get_property(np, "data-irq", NULL))
-		p_data->irq_type = SDIOHAL_RX_INBAND_IRQ;
-	else if (of_get_property(np, "rx-polling", NULL))
-		p_data->irq_type = SDIOHAL_RX_POLLING;
-		else {
-			p_data->irq_type = SDIOHAL_RX_EXTERNAL_IRQ;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
-			p_data->gpio_num = fwnode_gpiod_get_index(
-				of_fwnode_handle(np), "sdio-ext-int-gpio", 0,
-				GPIOD_IN, "sdiohal-ext-irq");
-			if (IS_ERR(p_data->gpio_num)) {
-				sdiohal_err("can not get sdio int gpio\n");
-				p_data->gpio_num = NULL;
-			}
-#else
-			p_data->gpio_num =
-				of_get_named_gpio(np, "sdio-ext-int-gpio", 0);
-			if (!gpio_is_valid(p_data->gpio_num)) {
-				sdiohal_err("can not get sdio int gpio%d\n",
-					    p_data->gpio_num);
-				p_data->gpio_num = 0;
-			}
-#endif
-		}
-	#else /* else of CONFIG_WCN_PARSE_DTS */
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
 		p_data->gpio_num = NULL;
 #else
 		p_data->gpio_num = 0;
 #endif
-#endif
 
 	/* block size */
-#ifdef CONFIG_SDIO_BLKSIZE_512
-	p_data->blk_size = true;
-#endif
-#ifdef CONFIG_WCN_PARSE_DTS
-	if (of_get_property(np, "blksz-512", NULL))
-		p_data->blk_size = true;
-#endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
 	sdiohal_info("%s adma_tx:%d, adma_rx:%d, pwrseq:%d, irq type:%s, "
@@ -1440,23 +1281,6 @@ static int sdiohal_parse_dt(void)
 		     sprdwcn_bus_get_blk_size());
 #endif
 
-#ifdef CONFIG_WCN_PARSE_DTS
-	sdio_node = of_parse_phandle(np, "sdhci-name", 0);
-	if (sdio_node == NULL)
-		sdiohal_info("not config sdio host node.");
-
-#if (defined(CONFIG_RK_BOARD) || defined(CONFIG_AW_BOARD))
-	/* will get host at sdiohal_probe */
-	return 0;
-#endif
-
-	p_data->sdio_dev_host = sdiohal_dev_get_host(sdio_node);
-	if (p_data->sdio_dev_host == NULL) {
-		sdiohal_err("get host failed!!!");
-		return -1;
-	}
-	sdiohal_info("get host ok!!!");
-#endif /* end of CONFIG_WCN_PARSE_DTS */
 
 	return 0;
 }
@@ -1466,14 +1290,7 @@ static int sdiohal_set_cp_pin_status(void)
 	int reg_value;
 
 	/* cp pin pull down on default except uwe5621 */
-#ifndef CONFIG_CHECK_DRIVER_BY_CHIPID
-#ifndef CONFIG_UWE5621
 	return 0;
-#endif
-#else /*CONFIG_CHECK_DRIVER_BY_CHIPID*/
-	if (wcn_get_chip_model() != WCN_CHIP_MARLIN3)
-		return 0;
-#endif
 	/*
 	 * Because of cp pin pull up on default, It's lead to
 	 * the sdio mistaken interruption before cp run,
@@ -1550,20 +1367,12 @@ static int sdiohal_suspend(struct device *dev)
 
 	sdiohal_info("[%s]enter\n", __func__);
 
-#ifdef CONFIG_WCN_RESUME_KEEPPWR_RESETSDIO
-	/* After resume will reset sdio reg */
-	ret = sprdwcn_bus_reg_read(SDIO_CP_INT_EN, &p_data->sdio_int_reg, 4);
-	sdiohal_info("%s SDIO_CP_INT_EN(0x58):0x%x ret:%d\n", __func__,
-		     p_data->sdio_int_reg, ret);
-#endif
 
 	atomic_set(&p_data->flag_suspending, 1);
 	for (chn = 0; chn < SDIO_CHANNEL_NUM; chn++) {
 		sdiohal_ops = chn_ops(chn);
 		if (sdiohal_ops && sdiohal_ops->power_notify) {
-#ifdef CONFIG_WCN_SLP
 			sdio_record_power_notify(true);
-#endif
 			ret = sdiohal_ops->power_notify(chn, false);
 			if (ret != 0) {
 				sdiohal_info("[%s] chn:%d suspend fail\n",
@@ -1574,10 +1383,8 @@ static int sdiohal_suspend(struct device *dev)
 		}
 	}
 
-#ifdef CONFIG_WCN_SLP
 	sdio_wait_pub_int_done();
 	sdio_record_power_notify(false);
-#endif
 
 	if (marlin_get_bt_wl_wake_host_en()) {
 		/* Inform CP side that AP will enter into suspend status. */
@@ -1618,9 +1425,6 @@ static int sdiohal_resume(struct device *dev)
 	struct sdio_func *func = p_data->sdio_func[FUNC_1];
 	int chn;
 	int ret = 0;
-#ifdef CONFIG_WCN_RESUME_KEEPPWR_RESETSDIO
-	int init_state = 0;
-#endif
 
 	sdiohal_info("[%s]enter\n", __func__);
 
@@ -1658,21 +1462,12 @@ static int sdiohal_resume(struct device *dev)
 	if (!WCN_CARD_EXIST(&p_data->xmit_cnt))
 		atomic_sub(SDIOHAL_REMOVE_CARD_VAL, &p_data->xmit_cnt);
 
-#ifdef CONFIG_WCN_RESUME_KEEPPWR_RESETSDIO
-	/* After resume will reset sdio reg, re-enable sdio int. */
-	ret = sprdwcn_bus_reg_write(SDIO_CP_INT_EN, &p_data->sdio_int_reg, 4);
-	sdiohal_info("%s SDIO_CP_INT_EN(0x58):0x%x ret:%d\n", __func__,
-		     p_data->sdio_int_reg, ret);
-#endif
 
 	if (marlin_get_bt_wl_wake_host_en()) {
 		/* Inform CP side that AP reset sdio done during resume. */
 		sprdwcn_bus_aon_writeb(REG_AP_INT_CP0, (1 << AP_RESUME));
 	}
 
-#ifdef CONFIG_WCN_RESUME_POWER_DOWN
-	marlin_schedule_download_wq();
-#endif
 
 #if (defined(CONFIG_WCN_RESUME_KEEPPWR_RESETSDIO) ||\
 	defined(CONFIG_WCN_RESUME_POWER_DOWN))
@@ -1687,30 +1482,7 @@ static int sdiohal_resume(struct device *dev)
 			     func->card->host->caps);
 	}
 
-#ifdef CONFIG_WCN_RESUME_KEEPPWR_RESETSDIO
-	/*
-	 * polling sync_addr,
-	 * If equal to SYNC_SDIO_REINIT_DONE, cp receive sdio int (ap resume);
-	 * Then write sync_addr to SYNC_SDIO_IS_READY,
-	 * and enable sdio rx int.
-	 */
-	do {
-		ret = sprdwcn_bus_reg_read(SYNC_ADDR, &init_state, 4);
-		sdiohal_info("%s init_state:0x%x ret:%d\n", __func__,
-			     init_state, ret);
-		if (init_state == SYNC_SDIO_REINIT_DONE) {
-			init_state = SYNC_SDIO_IS_READY;
-			ret = sprdwcn_bus_reg_write(SYNC_ADDR, &init_state, 4);
-			if (ret < 0)
-				sdiohal_err("write SDIO_READY err:%d\n", ret);
-			else
-				break;
-		}
-		msleep(20);
-	} while (1);
-#endif
 
-#ifndef CONFIG_WCN_RESUME_POWER_DOWN
 	/* If CONFIG_WCN_RESUME_POWER_DOWN,
 	 * will enable irq at sdiohal_runtime_get function.
 	 */
@@ -1727,7 +1499,6 @@ static int sdiohal_resume(struct device *dev)
 	} else if ((p_data->irq_type == SDIOHAL_RX_EXTERNAL_IRQ) &&
 		(p_data->irq_num > 0))
 		enable_irq(p_data->irq_num);
-#endif
 
 	for (chn = 0; chn < SDIO_CHANNEL_NUM; chn++) {
 		sdiohal_ops = chn_ops(chn);
@@ -1824,12 +1595,10 @@ int sdiohal_runtime_put(void)
 		(p_data->irq_num > 0))
 		disable_irq(p_data->irq_num);
 
-#ifndef CONFIG_AML_BOARD
 	/* As for amlogic platform, NOT remove card
 	 * after chip power off. So won't probe again.
 	 */
 	atomic_set(&p_data->xmit_start, 0);
-#endif
 	xmit_cnt = atomic_read(&p_data->xmit_cnt);
 	while ((xmit_cnt > 0) &&
 		(xmit_cnt < SDIOHAL_REMOVE_CARD_VAL)) {
@@ -1847,92 +1616,7 @@ int sdiohal_runtime_put(void)
 	return pm_runtime_put_sync(&p_data->sdio_func[FUNC_1]->dev);
 }
 
-#ifdef SDIO_RESET_DEBUG
-int sdiohal_disable_apb_reset(void)
-{
-#ifndef CONFIG_CHECK_DRIVER_BY_CHIPID
-#ifdef SDIO_RESET_ENABLE
-	int reg_value;
 
-	sdiohal_readl(SDIO_RESET_ENABLE, &reg_value);
-	sdiohal_info("0x40930040: 0x%x\n", reg_value);
-	reg_value &= ~BIT(4);
-	sdiohal_writel(SDIO_RESET_ENABLE, &reg_value);
-#endif
-#else /*CONFIG_CHECK_DRIVER_BY_CHIPID*/
-	int ret_value;
-	unsigned int sdio_reset_enable = 0x40930040;
-
-	sdiohal_readl(sdio_reset_enable, &reg_value);
-	sdiohal_info("0x40930040: 0x%x\n", reg_value);
-	reg_value &= ~BIT(4);
-	sdiohal_writel(sdio_reset_enable, &reg_value);
-#endif
-
-	return 0;
-}
-
-/*
- * full_reset: 1, reset sdio and apb;
- * full_reset: 0, only reset sdio.
- */
-void sdiohal_reset(bool full_reset)
-{
-	struct sdiohal_data_t *p_data = sdiohal_get_data();
-	int ret;
-	u8 val;
-
-	sdio_claim_host(p_data->sdio_func[FUNC_0]);
-	val = sdio_readb(p_data->sdio_func[FUNC_0], SDIOHAL_CCCR_ABORT, &ret);
-	if (ret)
-		val = 0x08;
-	else
-		val |= 0x08;
-	sdio_writeb(p_data->sdio_func[FUNC_0], val, SDIOHAL_CCCR_ABORT, &ret);
-	sdio_release_host(p_data->sdio_func[FUNC_0]);
-
-	sdio_reset_comm((p_data->sdio_dev_host->card));
-
-	/* rst apb */
-	if (full_reset) {
-		sdiohal_aon_writeb(0x02, 0xf);
-		sdiohal_aon_writeb(0x02, 0x0);
-	}
-
-	/* Enable Function 1 */
-	sdio_claim_host(p_data->sdio_func[FUNC_1]);
-	ret = sdio_enable_func(p_data->sdio_func[FUNC_1]);
-	sdio_set_block_size(p_data->sdio_func[FUNC_1],
-			    SDIOHAL_BLK_SIZE);
-	p_data->sdio_func[FUNC_1]->max_blksize = SDIOHAL_BLK_SIZE;
-	sdio_release_host(p_data->sdio_func[FUNC_1]);
-	if (ret < 0) {
-		sdiohal_err("enable func1 err!!! ret is %d\n", ret);
-		return;
-	}
-	sdiohal_info("enable func1 ok\n");
-
-	sdiohal_enable_slave_irq();
-}
-#endif
-
-#ifdef CONFIG_HISI_BOARD
-#define REG_BASE_CTRL __io_address(0xf8a20008)
-void sdiohal_set_card_present(bool enable)
-{
-	u32 regval;
-
-	sdiohal_info("%s enable:%d\n", __func__, enable);
-
-	/*set card_detect low to detect card*/
-	regval = readl(REG_BASE_CTRL);
-	if (enable)
-		regval |= 0x1;
-	else
-		regval &= ~0x1;
-	writel(regval, REG_BASE_CTRL);
-}
-#endif
 
 static int sdiohal_probe(struct sdio_func *func,
 	const struct sdio_device_id *id)
@@ -1946,17 +1630,6 @@ static int sdiohal_probe(struct sdio_func *func,
 		     __func__, func->class, func->vendor, func->device,
 		     func->num, host->ios.clock);
 
-#ifdef CONFIG_AML_BOARD
-	if (p_data->irq_type == SDIOHAL_RX_INBAND_IRQ) {
-		/* disable auto clock, sdio clock will be always on. */
-		sdio_clk_always_on(1);
-	}
-	/*
-	 * setting sdio max request size to 512kB
-	 * to improve transmission efficiency.
-	 */
-	sdio_set_max_reqsz(0x80000);
-#endif
 
 	ret = sdiohal_get_dev_func(func);
 	if (ret < 0) {
@@ -2018,14 +1691,6 @@ static int sdiohal_probe(struct sdio_func *func,
 
 	/* the card is nonremovable */
 	p_data->sdio_dev_host->caps |= MMC_CAP_NONREMOVABLE;
-#ifdef CONFIG_RK_BOARD
-	/* Some RK platform, if config caps with MMC_CAP_SDIO_IRQ, will set
-	 * caps2 with MMC_CAP2_SDIO_IRQ_NOTHREAD at the same time.
-	 * This is unexpected. So clear this status.
-	 */
-	if (p_data->irq_type == SDIOHAL_RX_INBAND_IRQ)
-		p_data->sdio_dev_host->caps2 &= ~MMC_CAP2_SDIO_IRQ_NOTHREAD;
-#endif
 
 	/* calling rescan callback to inform download */
 	if (scan_card_notify != NULL)
@@ -2044,9 +1709,6 @@ static void sdiohal_remove(struct sdio_func *func)
 
 	sdiohal_info("[%s]enter\n", __func__);
 
-#ifdef CONFIG_HISI_BOARD
-	sdiohal_set_card_present(0);
-#endif
 
 	if (WCN_CARD_EXIST(&p_data->xmit_cnt))
 		atomic_add(SDIOHAL_REMOVE_CARD_VAL, &p_data->xmit_cnt);
@@ -2125,16 +1787,10 @@ static struct sdio_driver sdiohal_driver = {
 void sdiohal_remove_card(void)
 {
 	struct sdiohal_data_t *p_data = sdiohal_get_data();
-#ifdef CONFIG_AW_BOARD
 //	int wlan_bus_index = sunxi_wlan_get_bus_index();
 	/* don't need to remove sdio card. */
 	return;
-#endif
 
-#ifdef CONFIG_AML_BOARD
-	/* As for amlogic platform, don't need to remove sdio card. */
-	return;
-#endif
 
 	if (!WCN_CARD_EXIST(&p_data->xmit_cnt))
 		return;
@@ -2147,18 +1803,13 @@ void sdiohal_remove_card(void)
 
 	init_completion(&p_data->remove_done);
 
-#ifdef CONFIG_HISI_BOARD
-	sdiohal_set_card_present(0);
-#endif
 
 //#ifdef CONFIG_RK_BOARD
 //	rockchip_wifi_set_carddetect(0);
 //#endif
 
-#ifdef CONFIG_AW_BOARD
 //	sunxi_mmc_rescan_card(wlan_bus_index);
 	return;
-#endif
 
 	p_data->sdio_dev_host->card->state |= WCN_SDIO_CARD_REMOVED;
 
@@ -2225,72 +1876,17 @@ int sdiohal_scan_card(void)
 {
 	struct sdiohal_data_t *p_data = sdiohal_get_data();
 	int ret = 0;
-#ifdef CONFIG_AML_BOARD
-	struct sdio_func *func = p_data->sdio_func[FUNC_1];
-#endif
 #if 0
 	int wlan_bus_index;
 #endif
 
 	sdiohal_info("sdiohal_scan_card\n");
 
-#ifdef CONFIG_AML_BOARD
-	if (p_data->irq_type == SDIOHAL_RX_INBAND_IRQ)
-		sdio_clk_always_on(0);
-	/* As for amlogic platform, Not remove sdio card.
-	 * When system is booting up, amlogic platform will power
-	 * up and get wifi module sdio id to know which vendor.
-	 * Then power down. In order to not rescan sdio card,
-	 * reset and reinit sdio host and slave is needed.
-	 */
-	sdio_reinit();
-#endif
 
 	if (WCN_CARD_EXIST(&p_data->xmit_cnt)) {
 		sdiohal_info("Already exist card!, xmit_cnt=0x%x\n",
 			     atomic_read(&p_data->xmit_cnt));
-#ifdef CONFIG_AML_BOARD
-		/* As for amlogic platform, Not remove sdio card.
-		 * But will reset sdio host, sdio slave need to be reset.
-		 * If reset pin NC, don't need to reset sdio slave.
-		 */
-		if (p_data->sdio_dev_host != NULL)
-			mmc_power_restore_host(p_data->sdio_dev_host);
-		if (p_data->irq_type == SDIOHAL_RX_INBAND_IRQ) {
-			/* disable auto clock, sdio clock will be always on. */
-			sdio_clk_always_on(1);
-		}
-		/*
-		 * setting sdio max request size to 512kB
-		 * to improve transmission efficiency.
-		 */
-		sdio_set_max_reqsz(0x80000);
 
-		if (!p_data->pwrseq) {
-			/* Enable Function 1 */
-			sdio_claim_host(p_data->sdio_func[FUNC_1]);
-			ret = sdio_enable_func(p_data->sdio_func[FUNC_1]);
-			sdio_set_block_size(p_data->sdio_func[FUNC_1],
-					SDIOHAL_BLK_SIZE);
-			p_data->sdio_func[FUNC_1]->max_blksize =
-				SDIOHAL_BLK_SIZE;
-			sdio_release_host(p_data->sdio_func[FUNC_1]);
-			if (ret < 0) {
-				sdiohal_err("enable func1 err!!! ret is %d\n",
-					    ret);
-				return ret;
-			}
-			sdiohal_info("enable func1 ok\n");
-		} else
-			pm_runtime_put_noidle(&func->dev);
-		/* calling rescan callback to inform download */
-		if (scan_card_notify != NULL)
-			scan_card_notify();
-		sdiohal_info("scan end!\n");
-		return 0;
-#endif
-
-#ifdef CONFIG_AW_BOARD
 		/*
 		 * sdiohal_remove_card() leaves the card and this driver in
 		 * place here, so registering the driver again below would
@@ -2305,16 +1901,11 @@ int sdiohal_scan_card(void)
 			scan_card_notify();
 		sdiohal_info("scan end!\n");
 		return 0;
-#endif
 
 		sdiohal_remove_card();
 		msleep(100);
 	}
 
-#ifdef CONFIG_HISI_BOARD
-	/* only for hisi mv300 scan card mechanism */
-	sdiohal_set_card_present(1);
-#endif
 
 //#ifdef CONFIG_RK_BOARD
 //	rockchip_wifi_set_carddetect(1);
@@ -2397,9 +1988,7 @@ int sdiohal_init(void)
 	p_data->flag_init = true;
 
 #ifdef CONFIG_DEBUG_FS
-#ifndef USB_SDIO_DT
 	sdiohal_debug_init();
-#endif
 #endif
 	sdiohal_info("sdiohal_init ok\n");
 

@@ -24,12 +24,10 @@
 #define MAIN_DRV_VERSION (1)
 #define MAX_API			(256)
 #define DEFAULT_COMPAT (255)
-#ifdef COMPAT_SAMPILE_CODE
 #define VERSION_1 (1)
 #define VERSION_2 (2)
 #define VERSION_3 (3)
 #define VERSION_4 (4)
-#endif
 
 struct sprdwl_ver {
 	char kernel_ver[8];

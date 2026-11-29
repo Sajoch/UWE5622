@@ -66,9 +66,7 @@
 #define ETHER_TYPE_IPV6 0x86dd             /* IPv6 */
 #define WAPI_TYPE                 0x88B4
 
-#ifdef OTT_UWE
 #define FOUR_BYTES_ALIGN_OFFSET 3
-#endif
 
 struct sprdwl_mc_filter {
 	bool mc_change;
@@ -126,24 +124,9 @@ struct sprdwl_vif {
 	u64 listen_cookie;
 	u8 ctx_id;
 	struct  list_head  scan_head_ptr;
-#ifdef ACS_SUPPORT
 	/* ACS stuff */
 	struct list_head survey_info_list;
-#endif /* ACS_SUPPORT*/
-#ifdef DFS_MASTER
-	/* dfs master mode */
-	struct workqueue_struct *dfs_cac_workqueue;
-	struct delayed_work dfs_cac_work;
-	struct workqueue_struct *dfs_chan_sw_workqueue;
-	struct delayed_work dfs_chan_sw_work;
-	struct cfg80211_chan_def dfs_chandef;
-#endif
 	u8 wps_flag;
-#ifdef SYNC_DISCONNECT
-	atomic_t sync_disconnect_event;
-	u16 disconnect_event_code;
-	wait_queue_head_t disconnect_wq;
-#endif
 	bool has_rand_mac;
 	u8 random_mac[ETH_ALEN];
 };
@@ -155,7 +138,6 @@ enum sprdwl_hw_type {
 	SPRDWL_HW_USB
 };
 
-#ifdef WMMAC_WFA_CERTIFICATION
 struct wmm_ac_params {
 	u8 aci_aifsn; /* AIFSN, ACM, ACI */
 	u8 cw; /* ECWmin, ECWmax (CW = 2^ECW - 1) */
@@ -178,14 +160,12 @@ struct sprdwl_wmmac_params {
 	struct wmm_ac_params ac[4];
 	struct timer_list wmmac_edcaf_timer;
 };
-#endif
 
 struct sprdwl_channel_list {
 	int num_channels;
 	int channels[TOTAL_2G_5G_CHANNEL_NUM];
 };
 
-#ifdef CP2_RESET_SUPPORT
 struct sprlwl_drv_cp_sync {
 	char country[2];
 	unsigned char fw_stat[SPRDWL_MODE_MAX];
@@ -194,7 +174,6 @@ struct sprlwl_drv_cp_sync {
 	struct regulatory_request request;
 
 };
-#endif
 
 struct sprdwl_priv {
 	struct wiphy *wiphy;
@@ -296,10 +275,8 @@ struct sprdwl_priv {
 	/* FTM */
 	struct sprdwl_ftm_priv ftm;
 	struct wakeup_trace wakeup_tracer;
-#ifdef WMMAC_WFA_CERTIFICATION
 	/*wmmac*/
 	struct sprdwl_wmmac_params wmmac;
-#endif
 	struct sprdwl_channel_list ch_2g4_info;
 	struct sprdwl_channel_list ch_5g_without_dfs_info;
 	struct sprdwl_channel_list ch_5g_dfs_info;
@@ -314,9 +291,7 @@ struct sprdwl_priv {
 #define OTT_SUPT	(1)
 	unsigned char ott_supt;
 
-#ifdef CP2_RESET_SUPPORT
 	struct sprlwl_drv_cp_sync sync;
-#endif
 };
 
 struct sprdwl_eap_hdr {
@@ -397,7 +372,6 @@ extern struct device *sprdwl_dev;
 			printk_ratelimited("sprdwl:" fmt, ##args); \
 	} while (0)
 
-#ifdef ACS_SUPPORT
 struct sprdwl_bssid {
 	unsigned char bssid[ETH_ALEN];
 	struct list_head list;
@@ -419,7 +393,6 @@ void clean_survey_info_list(struct sprdwl_vif *vif);
 void transfer_survey_info(struct sprdwl_vif *vif);
 void acs_scan_result(struct sprdwl_vif *vif, u16 chan,
 		     struct ieee80211_mgmt *mgmt);
-#endif /* ACS_SUPPORT */
 
 void init_scan_list(struct sprdwl_vif *vif);
 void clean_scan_list(struct sprdwl_vif *vif);

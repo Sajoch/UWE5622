@@ -63,7 +63,6 @@ static void adjust_debug_level(char *buf, unsigned char offset)
 
 	wl_err("set sprdwl_debug_level: %d\n", sprdwl_debug_level);
 }
-#ifdef WMMAC_WFA_CERTIFICATION
 extern unsigned int vo_ratio;
 extern unsigned int vi_ratio;
 extern unsigned int be_ratio;
@@ -88,7 +87,6 @@ static void adjust_qos_ratio(char *buf, unsigned char offset)
 	wl_err("vo ratio:%u, vi ratio:%u, be ratio:%u, wmmac_ratio:%u\n",
 	       vo_ratio, vi_ratio, be_ratio, wmmac_ratio);
 }
-#endif
 unsigned int new_threshold;
 static void adjust_tdls_threshold(char *buf, unsigned char offset)
 {
@@ -114,9 +112,7 @@ struct debuginfo_s {
 	char str[30];
 } debuginfo[] = {
 	{adjust_debug_level, "debug_level="},
-#ifdef WMMAC_WFA_CERTIFICATION
 	{adjust_qos_ratio, "qos_ratio:"},
-#endif
 	{adjust_ts_cnt_debug, "debug_info="},
 	{enable_tcp_ack_delay, "tcpack_delay_en="},
 	{adjust_tcp_ack_delay, "tcpack_delay_cnt="},
@@ -516,11 +512,7 @@ static void sprdwl_tcp_drop_msg(void *spdev, struct sprdwl_msg_buf *msgbuf)
 static struct sprdwl_if_ops sprdwl_core_ops = {
 	.get_msg_buf = sprdwl_get_msg_buf,
 	.free_msg_buf = sprdwl_tx_free_msg_buf,
-#ifdef SPRDWL_TX_SELF
-	.tx = sprdwl_tx_self_msg,
-#else
 	.tx = sprdwl_tx_msg_func,
-#endif
 	.force_exit = sprdwl_force_exit,
 	.is_exit = sprdwl_is_exit,
 	.debugfs = sprdwl_debugfs,
@@ -528,7 +520,6 @@ static struct sprdwl_if_ops sprdwl_core_ops = {
 	.ini_download_status = sprdwl_ini_download_status
 };
 
-#ifdef CP2_RESET_SUPPORT
 extern struct sprdwl_priv *g_sprdwl_priv;
 extern void sprdwl_cancel_scan(struct sprdwl_vif *vif);
 extern void sprdwl_cancel_sched_scan(struct sprdwl_vif *vif);
@@ -598,7 +589,6 @@ static int wifi_reset_callback(struct notifier_block *nb, unsigned long event, v
 static struct notifier_block wifi_reset_notifier = {
     .notifier_call = wifi_reset_callback,
 };
-#endif
 
 static int sprdwl_probe(struct platform_device *pdev)
 {
@@ -627,9 +617,6 @@ static int sprdwl_probe(struct platform_device *pdev)
 		intf->peer_entry[i].ctx_id = 0xff;
 
 	dbg_util_init(&intf->ini_cfg);
-#ifdef STA_SOFTAP_SCC_MODE
-	intf->sta_home_channel = 0;
-#endif
 	priv = sprdwl_core_create(get_hwintf_type(),
 				  &sprdwl_core_ops);
 	if (!priv) {
@@ -696,16 +683,10 @@ static int sprdwl_probe(struct platform_device *pdev)
 	if (ret)
 		goto err_core_init;
 
-#if defined FPGA_LOOPBACK_TEST
-	intf->loopback_n = 0;
-	sprdwl_intf_tx_data_fpga_test(intf, NULL, 0);
-#endif
 
 	sprdwl_debugfs_init(intf);
 
-#ifdef CP2_RESET_SUPPORT
 	marlin_reset_callback_register(MARLIN_WIFI, &wifi_reset_notifier);
-#endif
 
 	return ret;
 
@@ -732,9 +713,7 @@ static int sprdwl_remove(struct platform_device *pdev)
 	struct sprdwl_intf *intf = platform_get_drvdata(pdev);
 	struct sprdwl_priv *priv = intf->priv;
 
-#ifdef CP2_RESET_SUPPORT
 	marlin_reset_callback_unregister(MARLIN_WIFI, &wifi_reset_notifier);
-#endif
 
 	sprdwl_debugfs_deinit();
 	sprdwl_core_deinit(priv);
@@ -767,7 +746,6 @@ static struct platform_driver sprdwl_driver = {
 	}
 };
 
-#ifdef OTT_UWE
 static struct platform_device *unisoc_pdev;
 static int __init unisoc_wlan_init(void)
 {
@@ -786,17 +764,12 @@ static int __init unisoc_wlan_init(void)
 static void __exit unisoc_wlan_exit(void)
 {
     platform_driver_unregister(&sprdwl_driver);
-#ifdef CP2_RESET_SUPPORT
     cancel_work_sync(&sprdwl_reprobe_work);
-#endif
     platform_device_del(unisoc_pdev);
 }
 
 module_init(unisoc_wlan_init);
 module_exit(unisoc_wlan_exit);
-#else
-module_platform_driver(sprdwl_driver);
-#endif
 
 MODULE_DESCRIPTION("Spreadtrum Wireless LAN Driver");
 MODULE_AUTHOR("Spreadtrum WCN Division");

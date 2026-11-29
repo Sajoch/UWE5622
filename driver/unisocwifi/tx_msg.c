@@ -44,9 +44,6 @@ struct sprdwl_msg_buf *sprdwl_get_msg_buf(void *pdev,
 	struct sprdwl_msg_list *list = NULL;
 	struct sprdwl_tx_msg *sprdwl_tx_dev = NULL;
 	struct sprdwl_msg_buf *msg_buf;
-#if defined(MORE_DEBUG)
-	struct timespec tx_begin;
-#endif
 
 	dev = (struct sprdwl_intf *)pdev;
 	sprdwl_tx_dev = (struct sprdwl_tx_msg *)dev->sprdwl_tx;
@@ -83,10 +80,6 @@ struct sprdwl_msg_buf *sprdwl_get_msg_buf(void *pdev,
 	}
 
 	if (msg) {
-#if defined(MORE_DEBUG)
-		getnstimeofday(&tx_begin);
-		msg->tx_start_time = timespec_to_ns(&tx_begin);
-#endif
 		if (type == SPRDWL_TYPE_DATA)
 			msg->msg_type = SPRDWL_TYPE_DATA;
 		msg->type = type;
@@ -137,11 +130,7 @@ void sprdwl_tx_free_msg_buf(void *pdev, struct sprdwl_msg_buf *msg)
 static inline void
 sprdwl_queue_data_msg_buf(struct sprdwl_msg_buf *msg_buf)
 {
-#ifdef OTT_UWE
 	struct tx_msdu_dscr *dscr = (struct tx_msdu_dscr *)(msg_buf->tran_data + FOUR_BYTES_ALIGN_OFFSET);
-#else
-	struct tx_msdu_dscr *dscr = (struct tx_msdu_dscr *)(msg_buf->tran_data);
-#endif
 
 	spin_lock_bh(&msg_buf->data_list->p_lock);
 	/*to make sure ARP/TDLS/preauth can be tx ASAP*/
@@ -844,9 +833,6 @@ static int handle_tx_timeout(struct sprdwl_tx_msg *tx_msg,
 				pinfo, cnt);
 			sprdwl_dequeue_qos_buf(pos_buf, ac_index);
 			atomic_dec(&tx_msg->tx_list[mode]->mode_list_num);
-#if defined(MORE_DEBUG)
-			tx_msg->intf->stats.tx_dropped++;
-#endif
 			i++;
 		}
 		lock = &p_list->p_lock;
@@ -868,10 +854,8 @@ static int sprdwl_handle_to_send_list(struct sprdwl_intf *intf,
 	struct sprdwl_msg_list *list = &tx_msg->tx_list_qos_pool;
 	u8 coex_bt_on = intf->coex_bt_on;
 
-#ifdef CP2_RESET_SUPPORT
 	if (intf->cp_asserted == 1)
 		return 0;
-#endif
 
 	if (!list_empty(&tx_msg->xmit_msg_list.to_send_list)) {
 		to_send_list = &tx_msg->xmit_msg_list.to_send_list;
@@ -1239,30 +1223,18 @@ int sprdwl_tx_msg_func(void *pdev, struct sprdwl_msg_buf *msg)
 	if (msg->len > len) {
 		wl_err("%s err:%s too long:%d > %d,drop it\n",
 				   __func__, info, msg->len, len);
-#if defined(MORE_DEBUG)
-		intf->stats.tx_dropped++;
-#endif
 		INIT_LIST_HEAD(&msg->list);
 		sprdwl_free_msg_buf(msg, msg->msglist);
 		return -EPERM;
 	}
 
-#ifdef OTT_UWE
 	dscr = (struct tx_msdu_dscr *)(msg->tran_data + 3);
-#else
-	dscr = (struct tx_msdu_dscr *)(msg->tran_data);
-#endif
 
 	if (msg->msglist == &tx_msg->tx_list_qos_pool) {
 		struct peer_list *data_list;
 
-#ifdef OTT_UWE
 		qos_index = get_tid_qosindex(msg->skb, 11 + 3, &tid, &tos);
-#else
-		qos_index = get_tid_qosindex(msg->skb, 11, &tid, &tos);
-#endif
 
-#ifdef WMMAC_WFA_CERTIFICATION
 		qos_index = change_priority_if(intf->priv, &tid, &tos, msg->len);
 		wl_debug("%s qos_index: %d tid: %d, tos:%d\n", __func__, qos_index, tid, tos);
 		if (SPRDWL_AC_MAX == qos_index) {
@@ -1270,7 +1242,6 @@ int sprdwl_tx_msg_func(void *pdev, struct sprdwl_msg_buf *msg)
 			sprdwl_free_msg_buf(msg, msg->msglist);
 			return -EPERM;
 		}
-#endif
 		/*send group in BK to avoid FW hang*/
 		if ((msg->mode == SPRDWL_MODE_AP ||
 			msg->mode == SPRDWL_MODE_P2P_GO) &&
@@ -1487,10 +1458,8 @@ int sprdwl_tx_init(struct sprdwl_intf *intf)
 	complete(&tx_msg->tx_completed); /* Prime completion so first tx_down() doesn't hang */
 	wake_up_process(tx_msg->tx_thread);
 
-#ifdef WMMAC_WFA_CERTIFICATION
 	reset_wmmac_parameters(tx_msg->intf->priv);
 	reset_wmmac_ts_info();
-#endif
 
 	for (i = 0; i < MAX_COLOR_BIT; i++) {
 		tx_msg->flow_ctrl[i].mode = SPRDWL_MODE_NONE;
@@ -1861,12 +1830,6 @@ int sprdwl_tx_filter_packet(struct sk_buff *skb, struct net_device *ndev)
 	vif = netdev_priv(ndev);
 	intf = (struct sprdwl_intf *)vif->priv->hw_priv;
 
-#if defined(MORE_DEBUG)
-	if (ethhdr->h_proto == htons(ETH_P_ARP))
-		intf->stats.tx_arp_num++;
-	if (sprdwl_is_group(skb->data))
-		intf->stats.tx_multicast++;
-#endif
 
 	if (ethhdr->h_proto == htons(ETH_P_ARP)) {
 		wl_debug("incoming ARP packet\n");

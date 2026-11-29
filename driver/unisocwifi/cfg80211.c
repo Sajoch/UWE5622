@@ -33,18 +33,11 @@
 #include "intf_ops.h"
 #include "dbg_ini_util.h"
 #include "tx_msg.h"
-#ifdef RND_MAC_SUPPORT
 #include "rnd_mac_addr.h"
-#endif
 #include "rx_msg.h"
 
-#ifdef DFS_MASTER
-#include "11h.h"
-#endif
 
-#ifdef WMMAC_WFA_CERTIFICATION
 #include "qos.h"
-#endif
 
 /*
  * Regulatory source. CONFIG_CFG80211_INTERNAL_REGDB was removed in Linux
@@ -280,13 +273,11 @@ sprdwl_mgmt_stypes[NUM_NL80211_IFTYPES] = {
 		      BIT(IEEE80211_STYPE_DEAUTH >> 4) |
 		      BIT(IEEE80211_STYPE_ACTION >> 4)
 	},
-#ifndef CONFIG_P2P_INTF
 	[NL80211_IFTYPE_P2P_DEVICE] = {
 		.tx = 0xffff,
 		.rx = BIT(IEEE80211_STYPE_ACTION >> 4) |
 		      BIT(IEEE80211_STYPE_PROBE_REQ >> 4)
 	}
-#endif
 };
 
 static const struct ieee80211_iface_limit sprdwl_iface_limits[] = {
@@ -300,21 +291,15 @@ static const struct ieee80211_iface_limit sprdwl_iface_limits[] = {
 		.types = BIT(NL80211_IFTYPE_P2P_CLIENT) |
 			 BIT(NL80211_IFTYPE_P2P_GO)
 	},
-#ifndef CONFIG_P2P_INTF
 	{
 		.max = 1,
 		.types = BIT(NL80211_IFTYPE_P2P_DEVICE)
 	}
-#endif
 };
 
 static const struct ieee80211_iface_combination sprdwl_iface_combos[] = {
 	{
-#ifndef CONFIG_P2P_INTF
 		 .max_interfaces = 3,
-#else
-		 .max_interfaces = 2,
-#endif
 		 .num_different_channels = 2,
 		 .n_limits = ARRAY_SIZE(sprdwl_iface_limits),
 		 .limits = sprdwl_iface_limits
@@ -391,11 +376,9 @@ static inline enum sprdwl_mode type_to_mode(enum nl80211_iftype type)
 	case NL80211_IFTYPE_P2P_DEVICE:
 		mode = SPRDWL_MODE_P2P_DEVICE;
 		break;
-#ifdef IBSS_SUPPORT
 	case NL80211_IFTYPE_ADHOC:
 		mode = SPRDWL_MODE_IBSS;
 		break;
-#endif /* IBSS_SUPPORT */
 	default:
 		mode = SPRDWL_MODE_NONE;
 		break;
@@ -432,12 +415,6 @@ int sprdwl_init_fw(struct sprdwl_vif *vif)
 		return -EINVAL;
 	}
 
-#ifdef CONFIG_P2P_INTF
-	if (type == NL80211_IFTYPE_STATION) {
-		if (!strncmp(vif->ndev->name, "p2p0", 4))
-			mode = SPRDWL_MODE_P2P_CLIENT;
-	}
-#endif
 	if (priv->fw_stat[mode] == SPRDWL_INTF_OPEN) {
 		wl_ndev_log(L_ERR, vif->ndev, "%s mode %d already opened\n",
 			   __func__, mode);
@@ -538,7 +515,6 @@ static int sprdwl_check_p2p_coex(struct sprdwl_priv *priv)
 	return 0;
 }
 
-#ifndef CONFIG_P2P_INTF
 static struct wireless_dev *sprdwl_cfg80211_add_iface(struct wiphy *wiphy,
 						      const char *name,
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 83)
@@ -575,7 +551,6 @@ static struct wireless_dev *sprdwl_cfg80211_add_iface(struct wiphy *wiphy,
 
 	return sprdwl_add_iface(priv, name, iftype, params->macaddr);
 }
-#endif
 
 static int sprdwl_cfg80211_del_iface(struct wiphy *wiphy,
 				     struct wireless_dev *wdev)
@@ -1008,17 +983,11 @@ static int sprdwl_cfg80211_start_ap(struct wiphy *wiphy,
 
 	wl_ndev_log(L_DBG, ndev, "%s\n", __func__);
 
-#ifdef ACS_SUPPORT
 	if ((vif->mode == SPRDWL_MODE_AP) &&
 	    !list_empty(&vif->survey_info_list)) {
 		clean_survey_info_list(vif);
 	}
-#endif
 
-#ifdef DFS_MASTER
-	if (settings->beacon_interval)
-		vif->priv->beacon_period = settings->beacon_interval;
-#endif
 
 	if (!settings->ssid) {
 		wl_ndev_log(L_ERR, ndev, "%s invalid SSID!\n", __func__);
@@ -1031,9 +1000,6 @@ static int sprdwl_cfg80211_start_ap(struct wiphy *wiphy,
 #endif
 	vif->ssid_len = settings->ssid_len;
 
-#ifdef STA_SOFTAP_SCC_MODE
-	chn = intf->sta_home_channel;
-#endif
 	if (intf->ini_cfg.softap_channel > 0)
 		chn = intf->ini_cfg.softap_channel;
 
@@ -1131,12 +1097,6 @@ static int sprdwl_cfg80211_start_ap(struct wiphy *wiphy,
 			      mgmt_len);
 	kfree(mgmt);
 
-#ifdef DFS_MASTER
-	if (!netif_carrier_ok(vif->ndev))
-		netif_carrier_on(vif->ndev);
-	if (netif_queue_stopped(vif->ndev))
-		netif_wake_queue(vif->ndev);
-#endif
 	if (ret)
 		wl_ndev_log(L_ERR, ndev, "%s failed to start AP!\n", __func__);
 	else
@@ -1157,17 +1117,6 @@ static int sprdwl_cfg80211_change_beacon(struct wiphy *wiphy,
 	struct sprdwl_vif *vif = netdev_priv(ndev);
 
 	wl_ndev_log(L_DBG, ndev, "%s\n", __func__);
-#ifdef DFS_MASTER
-	/*send beacon tail ie if needed*/
-	if (info->beacon.tail_len)
-		sprdwl_reset_beacon(vif->priv, vif->ctx_id,
-					info->beacon.tail, info->beacon.tail_len);
-	/*enable wifi traffic*/
-	if (!netif_carrier_ok(vif->ndev))
-		netif_carrier_on(vif->ndev);
-	if (netif_queue_stopped(vif->ndev))
-		netif_wake_queue(vif->ndev);
-#endif
 
 	return sprdwl_change_beacon(vif, &info->beacon);
 }
@@ -1179,17 +1128,6 @@ static int sprdwl_cfg80211_change_beacon(struct wiphy *wiphy,
 	struct sprdwl_vif *vif = netdev_priv(ndev);
 
 	wl_ndev_log(L_DBG, ndev, "%s\n", __func__);
-#ifdef DFS_MASTER
-	/*send beacon tail ie if needed*/
-	if (beacon->tail_len)
-		sprdwl_reset_beacon(vif->priv, vif->ctx_id,
-				beacon->tail, beacon->tail_len);
-	/*enable wifi traffic*/
-	if (!netif_carrier_ok(vif->ndev))
-		netif_carrier_on(vif->ndev);
-	if (netif_queue_stopped(vif->ndev))
-		netif_wake_queue(vif->ndev);
-#endif
 
 	return sprdwl_change_beacon(vif, beacon);
 }
@@ -1201,13 +1139,7 @@ static int sprdwl_cfg80211_stop_ap(struct wiphy *wiphy, struct net_device *ndev,
 static int sprdwl_cfg80211_stop_ap(struct wiphy *wiphy, struct net_device *ndev)
 #endif
 {
-#ifdef DFS_MASTER
-	struct sprdwl_vif *vif = netdev_priv(ndev);
-#endif
 	wl_ndev_log(L_DBG, ndev, "%s\n", __func__);
-#ifdef DFS_MASTER
-	sprdwl_abort_cac(vif);
-#endif
 
 	netif_carrier_off(ndev);
 	return 0;
@@ -1658,10 +1590,8 @@ void sprdwl_cancel_scan(struct sprdwl_vif *vif)
 		spin_lock_bh(&priv->scan_lock);
 
 		if (priv->scan_request) {
-#ifdef ACS_SUPPORT
 			if (vif->mode == SPRDWL_MODE_AP)
 				transfer_survey_info(vif);
-#endif
 			/*delete scan node*/
 			if (!list_empty(&vif->scan_head_ptr))
 				clean_scan_list(vif);
@@ -1721,10 +1651,8 @@ void sprdwl_scan_done(struct sprdwl_vif *vif, bool abort)
 
 		spin_lock_bh(&priv->scan_lock);
 		if (priv->scan_request) {
-#ifdef ACS_SUPPORT
 			if (vif->mode == SPRDWL_MODE_AP)
 				transfer_survey_info(vif);
-#endif
 			/*delete scan node*/
 			if (!list_empty(&vif->scan_head_ptr))
 				clean_scan_list(vif);
@@ -1795,9 +1723,7 @@ void sprdwl_scan_timeout(unsigned long data)
 
 	spin_lock_bh(&priv->scan_lock);
 	if (priv->scan_request) {
-#ifdef ACS_SUPPORT
 		clean_survey_info_list(priv->scan_vif);
-#endif /* ACS_SUPPORT */
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 7, 0)
 		cfg80211_scan_done(priv->scan_request, &info);
 #else
@@ -1940,22 +1866,15 @@ static int sprdwl_cfg80211_scan(struct wiphy *wiphy,
 	int ret;
 	u16 n_5g_chn = 0, chns_5g[64];
 
-#ifdef RND_MAC_SUPPORT
 	u32 flags = request->flags;
 	static int random_mac_set;
 	int random_mac_flag;
 	static int old_mac_flag;
-#endif
 	struct sprdwl_intf *intf;
 	intf = (struct sprdwl_intf *)(priv->hw_priv);
 
-#ifndef CP2_RESET_SUPPORT
-	if (intf->cp_asserted)
-		return -EIO;
-#else
 	if (intf->cp_asserted || priv->sync.scan_not_allowed)
 		return -EIO;
-#endif
 
 	wl_ndev_log(L_DBG, vif->ndev, "%s n_channels %u\n", __func__,
 		    request->n_channels);
@@ -1971,7 +1890,6 @@ static int sprdwl_cfg80211_scan(struct wiphy *wiphy,
 		wl_ndev_log(L_ERR, vif->ndev, "%s error scan %p running [%p, %p]\n",
 			   __func__, priv->scan_request, priv->scan_vif, vif);
 
-#ifdef RND_MAC_SUPPORT
 	if (vif->mode == SPRDWL_MODE_STATION) {
 		if (!random_mac_set) {
 			random_mac_addr(rand_addr);
@@ -1992,7 +1910,6 @@ static int sprdwl_cfg80211_scan(struct wiphy *wiphy,
 					      old_mac_flag, rand_addr);
 		}
 	}
-#endif
 
 	/* set WPS ie */
 	if (request->ie_len > 0) {
@@ -2025,7 +1942,6 @@ static int sprdwl_cfg80211_scan(struct wiphy *wiphy,
 			n_5g_chn++;
 			break;
 		}
-#ifdef ACS_SUPPORT
 		if (vif->mode == SPRDWL_MODE_AP) {
 			struct sprdwl_survey_info *info = NULL;
 
@@ -2049,7 +1965,6 @@ static int sprdwl_cfg80211_scan(struct wiphy *wiphy,
 			list_add_tail(&info->survey_list,
 				      &vif->survey_info_list);
 		}
-#endif /* ACS_SUPPORT */
 	}
 
 	n = min(request->n_ssids, 9);
@@ -2080,11 +1995,6 @@ static int sprdwl_cfg80211_scan(struct wiphy *wiphy,
 			    (ssids_ptr + scan_ssids_len);
 		}
 	} else {
-#ifndef ACS_SUPPORT
-		wl_ndev_log(L_ERR, vif->ndev, "%s n_ssids is 0\n", __func__);
-		ret = -EINVAL;
-		goto err;
-#endif /* ACS_SUPPORT */
 	}
 
 	/*init scan list*/
@@ -2283,72 +2193,23 @@ static int sprdwl_cfg80211_sched_scan_stop(struct wiphy *wiphy,
 	return ret;
 }
 
-#ifdef SYNC_DISCONNECT
-static void sprdwl_disconnect_handle(struct sprdwl_vif *vif)
-{
-	vif->sm_state = SPRDWL_DISCONNECTED;
-
-	/* Clear bssid & ssid */
-	memset(vif->bssid, 0, sizeof(vif->bssid));
-	memset(vif->ssid, 0, sizeof(vif->ssid));
-#ifdef WMMAC_WFA_CERTIFICATION
-	reset_wmmac_parameters(vif->priv);
-	reset_wmmac_ts_info();
-	init_default_qos_map();
-#endif
-	/* Stop netif */
-	if (netif_carrier_ok(vif->ndev)) {
-		netif_carrier_off(vif->ndev);
-		netif_stop_queue(vif->ndev);
-	}
-
-	/*clear link layer status data*/
-	memset(&vif->priv->pre_radio, 0, sizeof(vif->priv->pre_radio));
-}
-#endif
 static int sprdwl_cfg80211_disconnect(struct wiphy *wiphy,
 				      struct net_device *ndev, u16 reason_code)
 {
 	struct sprdwl_vif *vif = netdev_priv(ndev);
 	enum sm_state old_state = vif->sm_state;
 	int ret;
-#ifdef SYNC_DISCONNECT
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 9, 60)
-	u32 msec;
-	ktime_t kt;
-#endif
-#endif
-#ifdef STA_SOFTAP_SCC_MODE
-	struct sprdwl_intf *intf = (struct sprdwl_intf *)vif->priv->hw_priv;
-	intf->sta_home_channel = 0;
-#endif
 
 	wl_ndev_log(L_DBG, ndev, "%s %s reason: %d\n", __func__, vif->ssid,
 		    reason_code);
 
 	vif->sm_state = SPRDWL_DISCONNECTING;
 
-#ifdef SYNC_DISCONNECT
-	atomic_set(&vif->sync_disconnect_event, 1);
-#endif
 	ret = sprdwl_disconnect(vif->priv, vif->ctx_id, reason_code);
 	if (ret) {
 		vif->sm_state = old_state;
 		goto out;
 	}
-#ifdef SYNC_DISCONNECT
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 9, 60)
-	if (!sprdwl_sync_disconnect_event(vif, msecs_to_jiffies(1000))) {
-		kt = ktime_get();
-		msec = (u32)(div_u64(kt.tv64, NSEC_PER_MSEC));
-		wl_err("Wait disconnect event timeout. [mstime = %d]\n",
-		       cpu_to_le32(msec));
-	} else {
-		sprdwl_disconnect_handle(vif);
-	}
-	atomic_set(&vif->sync_disconnect_event, 0);
-#endif
-#endif
 	trace_deauth_reason(vif->mode, reason_code, LOCAL_EVENT);
 out:
 	return ret;
@@ -2358,9 +2219,6 @@ static int sprdwl_cfg80211_connect(struct wiphy *wiphy, struct net_device *ndev,
 				   struct cfg80211_connect_params *sme)
 {
 	struct sprdwl_vif *vif = netdev_priv(ndev);
-#ifdef STA_SOFTAP_SCC_MODE
-	struct sprdwl_intf *intf = (struct sprdwl_intf *)vif->priv->hw_priv;
-#endif
 	struct sprdwl_cmd_connect con;
 	enum sm_state old_state;
 	u8 old_bssid[ETH_ALEN];
@@ -2507,9 +2365,6 @@ static int sprdwl_cfg80211_connect(struct wiphy *wiphy, struct net_device *ndev,
 
 	/* Auth RX unencrypted EAPOL is not implemented, do nothing */
 	/* Set channel */
-#ifdef STA_SOFTAP_SCC_MODE
-	intf->sta_home_channel = 0;
-#endif
 	if (!sme->channel) {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 15, 0)
 		if (sme->channel_hint) {
@@ -2518,10 +2373,6 @@ static int sprdwl_cfg80211_connect(struct wiphy *wiphy, struct net_device *ndev,
 			con.channel =
 			    ieee80211_frequency_to_channel(center_freq);
 			wl_ndev_log(L_DBG, ndev, "channel_hint %d\n", con.channel);
-#ifdef STA_SOFTAP_SCC_MODE
-			if (sme->channel_hint->flags != IEEE80211_CHAN_RADAR)
-				intf->sta_home_channel = con.channel;
-#endif
 		} else
 #endif
 		{
@@ -2531,10 +2382,6 @@ static int sprdwl_cfg80211_connect(struct wiphy *wiphy, struct net_device *ndev,
 		con.channel =
 		    ieee80211_frequency_to_channel(sme->channel->center_freq);
 		wl_ndev_log(L_DBG, ndev, "channel %d\n", con.channel);
-#ifdef STA_SOFTAP_SCC_MODE
-		if (sme->channel->flags != IEEE80211_CHAN_RADAR)
-			intf->sta_home_channel = con.channel;
-#endif
 	}
 
 	/* Set BSSID */
@@ -2605,9 +2452,6 @@ err:
 		memcpy(vif->ssid, old_ssid, sizeof(vif->ssid));
 		memcpy(vif->bssid, old_bssid, sizeof(vif->bssid));
 	}
-#ifdef STA_SOFTAP_SCC_MODE
-	intf->sta_home_channel = 0;
-#endif
 	return ret;
 }
 
@@ -2798,10 +2642,8 @@ void sprdwl_report_scan_result(struct sprdwl_vif *vif, u16 chan, s16 rssi,
 		wl_debug("old signal level:%d,new signal level:%d\n",
 		       (rssi*100), signal);
 
-#ifdef ACS_SUPPORT
 	if (vif->mode == SPRDWL_MODE_AP)
 		acs_scan_result(vif, chan, mgmt);
-#endif
 
 	ie = mgmt->u.probe_resp.variable;
 	ielen = len - offsetof(struct ieee80211_mgmt, u.probe_resp.variable);
@@ -2893,34 +2735,23 @@ void sprdwl_report_connection(struct sprdwl_vif *vif,
 	struct ieee80211_mgmt *mgmt;
 	struct cfg80211_bss *bss = NULL;
 	enum sm_state state = vif->sm_state;
-#ifdef WMMAC_WFA_CERTIFICATION
 	struct wmm_params_element *wmm_params;
 	int i;
-#endif
 	u16 capability, beacon_interval;
 	u32 freq;
 	u64 tsf;
 	u8 *ie;
 	size_t ielen;
-#ifdef STA_SOFTAP_SCC_MODE
-	struct sprdwl_intf *intf = (struct sprdwl_intf *)vif->priv->hw_priv;
-#endif
 
 	if (state != SPRDWL_CONNECTING && state != SPRDWL_CONNECTED) {
 		wl_ndev_log(L_ERR, vif->ndev, "%s Unexpected event!\n", __func__);
 		return;
 	}
-#ifndef IBSS_SUPPORT
-	if (conn_info->status != SPRDWL_CONNECT_SUCCESS &&
-	    conn_info->status != SPRDWL_ROAM_SUCCESS)
-		goto err;
-#else
 	if (conn_info->status != SPRDWL_CONNECT_SUCCESS &&
 	    conn_info->status != SPRDWL_ROAM_SUCCESS &&
 	    conn_info->status != SPRDWL_IBSS_JOIN &&
 	    conn_info->status != SPRDWL_IBSS_START)
 		goto err;
-#endif /* IBSS_SUPPORT */
 	if (!conn_info->bssid) {
 		wl_ndev_log(L_ERR, vif->ndev, "%s NULL BSSID!\n", __func__);
 		goto err;
@@ -3084,7 +2915,6 @@ lookup_bss:
 		/* cfg80211_roamed() consumes the BSS reference. */
 		bss = NULL;
 	}
-#ifdef IBSS_SUPPORT
 	else if (state == SPRDWL_CONNECTED &&
 		 (conn_info->status == SPRDWL_IBSS_JOIN ||
 		 conn_info->status == SPRDWL_IBSS_START)) {
@@ -3105,7 +2935,6 @@ lookup_bss:
 		cfg80211_ibss_joined(vif->ndev, conn_info->bssid, GFP_KERNEL);
 #endif
 		}
-#endif /* IBSS_SUPPORT */
 	else {
 		wl_ndev_log(L_ERR, vif->ndev, "%s sm_state (%d), status: (%d)!\n",
 			   __func__, vif->sm_state, conn_info->status);
@@ -3120,7 +2949,6 @@ lookup_bss:
 		netif_wake_queue(vif->ndev);
 	}
 
-#ifdef WMMAC_WFA_CERTIFICATION
 	wmm_params = (struct wmm_params_element *)get_wmm_ie(conn_info->resp_ie,
 						conn_info->resp_ie_len,
 						WLAN_EID_VENDOR_SPECIFIC,
@@ -3136,7 +2964,6 @@ lookup_bss:
 	} else {
 		wl_ndev_log(L_DBG, vif->ndev, "%s wmm_params is NULL!!!!\n", __func__);
 	}
-#endif
 
 	vif->sm_state = SPRDWL_CONNECTED;
 	memcpy(vif->bssid, conn_info->bssid, sizeof(vif->bssid));
@@ -3150,10 +2977,6 @@ lookup_bss:
 err:
 	if (bss)
 		cfg80211_put_bss(wiphy, bss);
-#ifdef STA_SOFTAP_SCC_MODE
-	if (state == SPRDWL_CONNECTING)
-		intf->sta_home_channel = 0;
-#endif
 	if (status_code == WLAN_STATUS_SUCCESS)
 		status_code = WLAN_STATUS_UNSPECIFIED_FAILURE;
 	wl_ndev_log(L_ERR, vif->ndev, "%s %s failed status code:%d!\n",
@@ -3201,11 +3024,9 @@ void sprdwl_report_disconnection(struct sprdwl_vif *vif, u16 reason_code)
 	/* Clear bssid & ssid */
 	memset(vif->bssid, 0, sizeof(vif->bssid));
 	memset(vif->ssid, 0, sizeof(vif->ssid));
-#ifdef WMMAC_WFA_CERTIFICATION
 	reset_wmmac_parameters(vif->priv);
 	reset_wmmac_ts_info();
 	init_default_qos_map();
-#endif
 	/* Stop netif */
 	if (netif_carrier_ok(vif->ndev)) {
 		netif_carrier_off(vif->ndev);
@@ -3886,7 +3707,6 @@ static int sprdwl_cfg80211_set_power_mgmt(struct wiphy *wiphy, struct net_device
 				 SPRDWL_SET_PS_STATE, enabled);
 }
 
-#ifdef ACS_SUPPORT
 static int
 sprdwl_cfg80211_dump_survey(struct wiphy *wiphy, struct net_device *ndev,
 			    int idx, struct survey_info *s_info)
@@ -3946,43 +3766,11 @@ sprdwl_cfg80211_dump_survey(struct wiphy *wiphy, struct net_device *ndev,
 out:
 	return err;
 }
-#endif /* ACS_SUPPORT */
 
-#ifdef WOW_SUPPORT
-static void sprdwl_set_wakeup(struct wiphy *wiphy, bool enabled)
-{
-	struct cfg80211_wowlan *cfg = wiphy->wowlan_config;
-	struct sprdwl_priv *priv = wiphy_priv(wiphy);
-
-	if (!enabled) {
-		wl_debug("%s: disabled\n", __func__);
-		sprdwl_set_wowlan(priv, SPRDWL_WOWLAN_ANY, NULL, 0);
-		return;
-	}
-
-	if (cfg->any) {
-		wl_debug("%s: any\n", __func__);
-		sprdwl_set_wowlan(priv, SPRDWL_WOWLAN_ANY, NULL, 0);
-		return;
-	}
-
-	if (cfg->magic_pkt) {
-		wl_debug("%s: magic packet\n", __func__);
-		sprdwl_set_wowlan(priv, SPRDWL_WOWLAN_MAGIC_PKT, NULL, 0);
-	}
-
-	if (cfg->disconnect) {
-		wl_debug("%s: disconnect\n", __func__);
-		sprdwl_set_wowlan(priv, SPRDWL_WOWLAN_DISCONNECT, NULL, 0);
-	}
-}
-#endif
 
 static struct cfg80211_ops sprdwl_cfg80211_ops = {
-#ifndef CONFIG_P2P_INTF
 	.add_virtual_intf = sprdwl_cfg80211_add_iface,
 	.del_virtual_intf = sprdwl_cfg80211_del_iface,
-#endif
 	.change_virtual_intf = sprdwl_cfg80211_change_iface,
 	.add_key = sprdwl_cfg80211_add_key,
 	.del_key = sprdwl_cfg80211_del_key,
@@ -4002,10 +3790,8 @@ static struct cfg80211_ops sprdwl_cfg80211_ops = {
 	.scan = sprdwl_cfg80211_scan,
 	.connect = sprdwl_cfg80211_connect,
 	.disconnect = sprdwl_cfg80211_disconnect,
-#ifdef IBSS_SUPPORT
 	.join_ibss = sprdwl_cfg80211_join_ibss,
 	.leave_ibss = sprdwl_cfg80211_leave_ibss,
-#endif /* IBSS_SUPPORT */
 	.set_wiphy_params = sprdwl_cfg80211_set_wiphy_params,
 	.set_pmksa = sprdwl_cfg80211_set_pmksa,
 	.del_pmksa = sprdwl_cfg80211_del_pmksa,
@@ -4037,16 +3823,7 @@ static struct cfg80211_ops sprdwl_cfg80211_ops = {
 	.tdls_cancel_channel_switch = sprdwl_cfg80211_tdls_cancel_chan_switch,
 #endif
 
-#ifdef ACS_SUPPORT
 	.dump_survey = sprdwl_cfg80211_dump_survey,
-#endif /*ACS_SUPPORT*/
-#ifdef DFS_MASTER
-	.start_radar_detection = sprdwl_cfg80211_start_radar_detection,
-	.channel_switch = sprdwl_cfg80211_channel_switch,
-#endif
-#ifdef WOW_SUPPORT
-	.set_wakeup = sprdwl_set_wakeup,
-#endif
 };
 
 static void sprdwl_save_ch_info(struct sprdwl_priv *priv, u32 band, u32 flags, int center_freq)
@@ -4116,9 +3893,6 @@ static void sprdwl_reg_notify(struct wiphy *wiphy,
 			      struct regulatory_request *request)
 {
 	struct sprdwl_priv *priv = wiphy_priv(wiphy);
-#ifdef STA_SOFTAP_SCC_MODE
-	struct sprdwl_intf *intf = (struct sprdwl_intf *)priv->hw_priv;
-#endif
 	struct ieee80211_supported_band *sband;
 	struct ieee80211_channel *chan;
 	const struct ieee80211_freq_range *freq_range;
@@ -4195,10 +3969,6 @@ static void sprdwl_reg_notify(struct wiphy *wiphy,
 			if (chan->flags & IEEE80211_CHAN_DISABLED)
 				continue;
 
-#ifdef STA_SOFTAP_SCC_MODE
-			if (intf->sta_home_channel && chan->flags & IEEE80211_CHAN_RADAR)
-				intf->sta_home_channel = 0;
-#endif
 			reg_rule =
 			    freq_reg_info(wiphy, MHZ_TO_KHZ(chan->center_freq));
 			if (IS_ERR(reg_rule))
@@ -4236,9 +4006,6 @@ static void sprdwl_reg_notify(struct wiphy *wiphy,
 			      struct regulatory_request *request)
 {
 	struct sprdwl_priv *priv = wiphy_priv(wiphy);
-#ifdef STA_SOFTAP_SCC_MODE
-	struct sprdwl_intf *intf = (struct sprdwl_intf *)priv->hw_priv;
-#endif
 	struct ieee80211_supported_band *sband;
 	struct ieee80211_channel *chan;
 	const struct ieee80211_freq_range *freq_range;
@@ -4258,10 +4025,8 @@ static void sprdwl_reg_notify(struct wiphy *wiphy,
 		return;
 	}
 
-#ifdef CP2_RESET_SUPPORT
 	if (NL80211_REGDOM_SET_BY_COUNTRY_IE == request->initiator)
 		memcpy(&priv->sync.request, request, sizeof(struct regulatory_request));
-#endif
 
 	pRegdom = getRegdomainFromSprdDB(request->alpha2);
 	if (!pRegdom) {
@@ -4336,10 +4101,6 @@ static void sprdwl_reg_notify(struct wiphy *wiphy,
 			if (chan->flags & IEEE80211_CHAN_DISABLED)
 				continue;
 
-#ifdef STA_SOFTAP_SCC_MODE
-			if (intf->sta_home_channel && chan->flags & IEEE80211_CHAN_RADAR)
-				intf->sta_home_channel = 0;
-#endif
 
 			reg_rule =
 			     sprd_freq_reg_info_regd(MHZ_TO_KHZ(chan->center_freq), pRegdom);
@@ -4423,13 +4184,9 @@ void sprdwl_setup_wiphy(struct wiphy *wiphy, struct sprdwl_priv *priv)
 	wiphy->interface_modes =
 	    BIT(NL80211_IFTYPE_STATION) | BIT(NL80211_IFTYPE_AP) |
 	    BIT(NL80211_IFTYPE_P2P_GO) | BIT(NL80211_IFTYPE_P2P_CLIENT);
-#ifndef CONFIG_P2P_INTF
 	wiphy->interface_modes |= BIT(NL80211_IFTYPE_P2P_DEVICE);
-#endif
 
-#if defined(IBSS_SUPPORT)
 	wiphy->interface_modes |= BIT(NL80211_IFTYPE_ADHOC);
-#endif /* IBSS_SUPPORT */
 
 	wiphy->flags &= ~WIPHY_FLAG_PS_ON_BY_DEFAULT;
 	wiphy->flags |= WIPHY_FLAG_HAS_REMAIN_ON_CHANNEL;
@@ -4508,9 +4265,7 @@ void sprdwl_setup_wiphy(struct wiphy *wiphy, struct sprdwl_priv *priv)
 #endif
 	wiphy->max_remain_on_channel_duration = 5000;
 	wiphy->max_num_pmkids = SPRDWL_MAX_NUM_PMKIDS;
-#ifdef RND_MAC_SUPPORT
 	wiphy->features |= (SCAN_RANDOM_MAC_ADDR);
-#endif
 	wiphy->features |= NL80211_FEATURE_CELL_BASE_REG_HINTS;
 
 #if 0
@@ -4592,9 +4347,7 @@ void sprdwl_setup_wiphy(struct wiphy *wiphy, struct sprdwl_priv *priv)
 		    BIT(NL80211_IFTYPE_STATION) | BIT(NL80211_IFTYPE_AP) |
 		    BIT(NL80211_IFTYPE_P2P_CLIENT) |
 		    BIT(NL80211_IFTYPE_P2P_GO);
-#ifndef CONFIG_P2P_INTF
 		wiphy->software_iftypes |= BIT(NL80211_IFTYPE_P2P_DEVICE);
-#endif
 	}
 
 	if (priv->fw_capa & SPRDWL_CAPA_ACL) {
@@ -4634,13 +4387,8 @@ void sprdwl_setup_wiphy(struct wiphy *wiphy, struct sprdwl_priv *priv)
 	if (priv->fw_capa & SPRDWL_CAPA_LL_STATS)
 		wl_info("\tLink layer stats supported\n");
 
-#if defined(IBSS_SUPPORT) && defined(IBSS_RSN_SUPPORT)
 	wiphy->flags |= WIPHY_FLAG_IBSS_RSN;
-#endif /* IBSS_SUPPORT && IBSS_RSN_SUPPORT */
 
-#ifdef DFS_MASTER
-	wiphy->flags |= WIPHY_FLAG_HAS_CHANNEL_SWITCH;
-#endif
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)
 	wiphy->max_sched_scan_reqs = 1;
 #endif
@@ -4694,10 +4442,8 @@ struct sprdwl_priv *sprdwl_core_create(enum sprdwl_hw_type type,
 		    (unsigned long)priv);
 #endif
 
-#ifdef WMMAC_WFA_CERTIFICATION
 	wmm_ac_init(priv);
 	init_default_qos_map();
-#endif
 	spin_lock_init(&priv->scan_lock);
 	spin_lock_init(&priv->sched_scan_lock);
 	spin_lock_init(&priv->list_lock);

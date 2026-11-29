@@ -984,10 +984,6 @@ int sprdwl_set_wps_ie(struct sprdwl_priv *priv, u8 vif_ctx_id, u8 type,
 		      const u8 *ie, u8 len);
 int sprdwl_set_ft_ie(struct sprdwl_priv *priv, u8 vif_ctx_id,
 		     const u8 *ie, u16 len);
-#ifdef DFS_MASTER
-int sprdwl_reset_beacon(struct sprdwl_priv *priv, u8 vif_ctx_id,
-		   const u8 *beacon, u16 len);
-#endif
 int sprdwl_start_ap(struct sprdwl_priv *priv, u8 vif_ctx_id,
 		    u8 *beacon, u16 len);
 int sprdwl_get_rssi(struct sprdwl_priv *priv, u8 vif_ctx_id, u8 *signal,
@@ -1125,9 +1121,6 @@ int sprdwl_send_data2cmd(struct sprdwl_priv *priv, u8 vif_ctx_id,
 void mdbg_assert_interface(char *str);
 void sprdwl_set_tlv_elmt(u8 *addr, u16 type, u16 len, u8 *data);
 int sprdwl_set_wowlan(struct sprdwl_priv *priv, int subcmd, void *pad, int pad_len);
-#ifdef SYNC_DISCONNECT
-int sprdwl_sync_disconnect_event(struct sprdwl_vif *vif, unsigned int timeout);
-#endif
 int sprdwl_set_if_down(struct net_device *ndev);
 /* -Wmissing-prototypes: cross-file declarations */
 void sprdwl_cancel_scan(struct sprdwl_vif *vif);

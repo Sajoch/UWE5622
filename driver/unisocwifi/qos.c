@@ -36,13 +36,11 @@ const unsigned char default_dscp2priomap[DSCP_MAX_VALUE] = {
 	6, 0, 0, 0, 0, 0, 0, 0
 };
 #endif
-#ifdef WMMAC_WFA_CERTIFICATION
 bool g_wmmac_available[NUM_AC] = {false, false, false, false};
 u32 g_wmmac_admittedtime[NUM_AC] = {0};
 u32 g_wmmac_usedtime[NUM_AC] = {0};
 struct wmm_ac_ts_t g_sta_ts_info[NUM_TID];
 unsigned int wmmac_ratio = 10;
-#endif
 
 struct qos_map_set g_11u_qos_map;
 
@@ -538,7 +536,6 @@ int get_list_num(struct list_head *list)
 	return num;
 }
 
-#ifdef WMMAC_WFA_CERTIFICATION
 /*init wmmac params, include timer and ac params*/
 void wmm_ac_init(struct sprdwl_priv *priv)
 {
@@ -823,5 +820,4 @@ const u8 *get_wmm_ie(u8 *res, u16 ie_len, u8 ie, uint oui, uint oui_type)
 	}
 	return NULL;
 }
-#endif
 

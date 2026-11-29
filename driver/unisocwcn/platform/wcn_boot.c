@@ -62,33 +62,9 @@ unsigned long __stack_chk_guard __read_mostly;
 EXPORT_SYMBOL(__stack_chk_guard);
 #endif
 
-#ifdef CONFIG_WCN_DOWNLOAD_FIRMWARE_FROM_HEX
-#include "../fw/firmware_hex.h"
-#endif
 
-#ifdef CONFIG_AML_BOARD
-#include <linux/amlogic/aml_gpio_consumer.h>
 
-extern int wifi_irq_trigger_level(void);
-#ifdef CONFIG_WCN_RESET_PIN_CONNECTED
-extern void extern_bt_set_enable(int is_on);
-#endif
-extern void extern_wifi_set_enable(int is_on);
-#endif
 
-#ifdef CONFIG_HISI_BOARD
-#include "vendor/hisilicon/hi_drv_gpio.h"
-
-/* reset pin connect with gpio4_2 */
-#define RTL_REG_RST_GPIO	(4*8 + 2)
-
-enum hi_GPIO_DIR_E {
-	HI_DIR_OUT = 0,
-	HI_DIR_IN  = 1,
-};
-#endif
-
-#ifdef CONFIG_AW_BOARD
 #include <linux/pm_wakeirq.h>
 //extern void sunxi_wlan_set_power(int on);
 extern int sunxi_wlan_get_oob_irq(void);
@@ -101,15 +77,10 @@ struct gpio_config {
 	u32	drv_level;
 	u32	data;
 };
-#endif
 
 #define WCN_FW_MAX_PATH_NUM	3
 /* path of cp2 firmware. */
-#ifdef CONFIG_CUSTOMIZE_UNISOC_FW_PATH
 #define UNISOC_FW_PATH_DEFAULT CONFIG_CUSTOMIZE_UNISOC_FW_PATH
-#else
-#define UNISOC_FW_PATH_DEFAULT "/system/etc/firmware/"
-#endif
 static char *wcn_fw_path[WCN_FW_MAX_PATH_NUM] = {
 	UNISOC_FW_PATH_DEFAULT,		/* most of projects */
 	"/lib/firmware/"		/* allwinner r328... */
@@ -327,10 +298,6 @@ static unsigned int clk_wait_val;
 static unsigned int cp_clk_wait_val;
 static unsigned int marlin2_clk_wait_reg;
 
-#ifdef CONFIG_WCN_PMIC
-/* for PMIC control */
-static struct regmap *reg_map;
-#endif
 
 #define IMG_HEAD_MAGIC "WCNM"
 #define IMG_HEAD_MAGIC_COMBINE "WCNE"
@@ -363,11 +330,7 @@ static struct regmap *reg_map;
 #define AFC_CALI_READ_FINISH 0x12121212
 #define WCN_AFC_CALI_PATH "/productinfo/wcn/tsx_bt_data.txt"
 
-#ifdef CONFIG_WCN_DOWNLOAD_FIRMWARE_FROM_HEX
-#define POWER_WQ_DELAYED_MS 0
-#else
 #define POWER_WQ_DELAYED_MS 7500
-#endif
 
 /* #define E2S(x) { case x: return #x; } */
 
@@ -392,17 +355,7 @@ struct combin_img_info {
 /* get wcn module hardware interface type. */
 enum wcn_hw_type wcn_get_hw_if_type(void)
 {
-#if defined(CONFIG_WCN_SDIO)
 	return HW_TYPE_SDIO;
-#elif defined(CONFIG_WCN_PCIE)
-	return HW_TYPE_PCIE;
-#elif defined(CONFIG_WCN_SIPC)
-	return HW_TYPE_SIPC;
-#elif defined(CONFIG_WCN_USB)
-	return HW_TYPE_USB;
-#else
-	return HW_TYPE_UNKNOWN;
-#endif
 }
 EXPORT_SYMBOL_GPL(wcn_get_hw_if_type);
 
@@ -429,15 +382,11 @@ unsigned int marlin_get_wcn_chipid(void)
 {
 	int ret;
 	static unsigned long int chip_id;
-#ifdef CONFIG_WCN_USB
-	return MARLIN3E_AA_CHIPID;
-#endif
 	if (likely(chip_id))
 		return chip_id;
 
 	WCN_DEBUG("%s enter.\n", __func__);
 
-#ifndef CONFIG_CHECK_DRIVER_BY_CHIPID
 	ret = sprdwcn_bus_reg_read(CHIPID_REG, &chip_id, 4);
 	if (ret < 0) {
 		WCN_ERR("marlin read chip ID fail, ret=%d\n", ret);
@@ -445,26 +394,6 @@ unsigned int marlin_get_wcn_chipid(void)
 		return 0;
 	}
 
-#else
-	/* At first, read Marlin3E chipid register. */
-	ret = sprdwcn_bus_reg_read(CHIPID_REG_M3E, &chip_id, 4);
-	if (ret < 0) {
-		WCN_ERR("read marlin3E chip id fail, ret=%d\n", ret);
-		/* don't cache a partial read; the next call reads again */
-		chip_id = 0;
-		return 0;
-	}
-
-	/* If it is not Marlin3E, then read Marlin3 chipid register. */
-	if ((chip_id & WCN_CHIPID_MASK) != MARLIN3E_AA_CHIPID) {
-		ret = sprdwcn_bus_reg_read(CHIPID_REG_M3_M3L, &chip_id, 4);
-		if (ret < 0) {
-			WCN_ERR("read marlin3 chip id fail, ret=%d\n", ret);
-			chip_id = 0;
-			return 0;
-		}
-	}
-#endif
 	WCN_INFO("%s: chipid: 0x%lx\n", __func__, chip_id);
 
 	return chip_id;
@@ -607,48 +536,6 @@ EXPORT_SYMBOL_GPL(wcn_get_chip_name);
  * wifi or bt to insmod driver statically.
  * return: 0: unisoc module; -1: other module
  */
-#ifdef CONFIG_WCN_CHECK_MODULE_VENDOR
-static int marlin_find_sdio_device_id(unsigned char *path)
-{
-	int i, open_cnt = 6;
-	struct file *filp;
-	loff_t pos;
-	unsigned char read_buf[64], sdio_id_path[64];
-	char *sdio_id_pos;
-
-	sprintf(sdio_id_path, path);
-	for (i = 0; i < open_cnt; i++) {
-		filp = wcn_filp_open(sdio_id_path, O_RDONLY, 0644);
-		if (IS_ERR(filp))
-			msleep(100);
-		else
-			break;
-	}
-	if (i >= open_cnt) {
-		WCN_ERR("%s open %s fail no.%d cnt=%d\n", __func__,
-			sdio_id_path, (int)IS_ERR(filp), i);
-		/* other module */
-		return -1;
-	}
-	WCN_INFO("%s open %s success cnt=%d\n", __func__,
-		 sdio_id_path, i);
-	pos = 0;
-	kernel_read(filp, read_buf, sizeof(read_buf), &pos);
-	WCN_INFO("%s read_buf: %s\n", __func__, read_buf);
-	sdio_id_pos = strstr(read_buf, "SDIO_ID=0000:0000");
-	if (!sdio_id_pos) {
-		WCN_ERR("%s sdio id not match (0000:0000)\n", __func__);
-		filp_close(filp, NULL);
-		/* other module */
-		return -1;
-	}
-	filp_close(filp, NULL);
-	WCN_INFO("%s: This is unisoc module\n", __func__);
-
-	/* unisoc module */
-	return 0;
-}
-#endif
 
 #define SDIO_DEVICE_ID_PATH0 ("/sys/bus/sdio/devices/mmc0:8800:1/uevent")
 #define SDIO_DEVICE_ID_PATH1 ("/sys/bus/sdio/devices/mmc1:8800:1/uevent")
@@ -657,16 +544,6 @@ int marlin_get_wcn_module_vendor(void)
 {
 	int ret = 0;
 
-#ifdef CONFIG_WCN_CHECK_MODULE_VENDOR
-	ret = marlin_find_sdio_device_id(SDIO_DEVICE_ID_PATH1);
-	if (!ret)
-		return ret;
-	ret = marlin_find_sdio_device_id(SDIO_DEVICE_ID_PATH2);
-	if (!ret)
-		return ret;
-	ret = marlin_find_sdio_device_id(SDIO_DEVICE_ID_PATH0);
-	return ret;
-#endif
 
 	/* unisoc module */
 	return ret;
@@ -813,7 +690,6 @@ static const struct imageinfo *marlin_judge_images(const unsigned char *buffer)
 	if (buffer == NULL)
 		return NULL;
 
-#ifndef CONFIG_CHECK_DRIVER_BY_CHIPID
 	if (wcn_get_chip_model() == WCN_CHIP_MARLIN3) {
 		switch (chip_id) {
 		case MARLIN_AA_CHIPID:
@@ -869,62 +745,6 @@ static const struct imageinfo *marlin_judge_images(const unsigned char *buffer)
 		}
 	}
 
-#else  /*ELOF CONFIG_CHECK_DRIVER_BY_CHIPID*/
-
-	switch (chip_id) {
-	case MARLIN3_AA_CHIPID:
-		return marlin_imageinfo_get_from_data(
-			IMG_MARLIN3_AA_TAG, buffer);
-	case MARLIN3_AB_CHIPID:
-		return marlin_imageinfo_get_from_data(
-			IMG_MARLIN3_AB_TAG, buffer);
-	case MARLIN3_AC_CHIPID:
-	case MARLIN3_AD_CHIPID:
-		/* bin of m3 AC and AD chip is the same. */
-		image_info = marlin_imageinfo_get_from_data(
-			IMG_MARLIN3_AC_TAG, buffer);
-		if (image_info) {
-			WCN_INFO("%s find %s tag\n", __func__,
-				 IMG_MARLIN3_AC_TAG);
-			return image_info;
-		}
-		return marlin_imageinfo_get_from_data(
-			IMG_MARLIN3_AD_TAG, buffer);
-	case MARLIN3L_AA_CHIPID:
-		return marlin_imageinfo_get_from_data(
-			IMG_MARLIN3L_AA_TAG, buffer);
-	case MARLIN3L_AB_CHIPID:
-		return marlin_imageinfo_get_from_data(
-			IMG_MARLIN3L_AB_TAG, buffer);
-	case MARLIN3L_AC_CHIPID:
-		return marlin_imageinfo_get_from_data(
-			IMG_MARLIN3L_AC_TAG, buffer);
-	case MARLIN3L_AD_CHIPID:
-		return marlin_imageinfo_get_from_data(
-			IMG_MARLIN3L_AD_TAG, buffer);
-	case MARLIN3E_AA_CHIPID:
-	case MARLIN3E_AB_CHIPID:
-		/* bin of m3e AA and AB chip is the same. */
-		image_info = marlin_imageinfo_get_from_data(
-			IMG_MARLIN3E_AA_TAG, buffer);
-		if (image_info) {
-			WCN_INFO("%s find %s tag\n", __func__,
-				 IMG_MARLIN3E_AA_TAG);
-			return image_info;
-		}
-		return marlin_imageinfo_get_from_data(
-			IMG_MARLIN3E_AB_TAG, buffer);
-	case MARLIN3E_AC_CHIPID:
-		return marlin_imageinfo_get_from_data(
-			IMG_MARLIN3E_AC_TAG, buffer);
-	case MARLIN3E_AD_CHIPID:
-		return marlin_imageinfo_get_from_data(
-			IMG_MARLIN3E_AD_TAG, buffer);
-	default:
-		WCN_INFO("%s Cannot find Chip Firmware\n", __func__);
-		break;
-	}
-#endif /*EOF CONFIG_CHECK_DRIVER_BY_CHIPID*/
 	return NULL;
 }
 
@@ -1031,31 +851,16 @@ struct marlin_firmware {
 static int marlin_request_firmware(struct marlin_firmware **mfirmware_p)
 {
 	struct marlin_firmware *mfirmware;
-#ifndef CONFIG_WCN_DOWNLOAD_FIRMWARE_FROM_HEX
 	unsigned char load_fw_cnt = 0;
 	const void *buffer;
 	const struct firmware *firmware;
 	int ret = 0;
-#endif
 
 	*mfirmware_p = NULL;
 	mfirmware = kmalloc(sizeof(struct marlin_firmware), GFP_KERNEL);
 	if (!mfirmware)
 		return -ENOMEM;
 
-#ifdef CONFIG_WCN_PARSE_DTS
-	marlin_dev->is_btwf_in_sysfs = 1;
-#endif
-#ifdef CONFIG_WCN_DOWNLOAD_FIRMWARE_FROM_HEX
-
-	/* Some customer (amlogic) download fw from /fw/wcnmodem.bin.hex */
-	WCN_INFO("marlin %s from wcnmodem.bin.hex start!\n", __func__);
-	mfirmware->data = firmware_hex_buf;
-	mfirmware->size = FIRMWARE_HEX_SIZE;
-	mfirmware->is_from_fs = 0;
-	mfirmware->priv = NULL;
-
-#else /* CONFIG_WCN_DOWNLOAD_FIRMWARE_FROM_HEX */
 
 	if (marlin_dev->is_btwf_in_sysfs != 1) {
 		/*
@@ -1141,7 +946,6 @@ load_fw:
 		mfirmware->priv = buffer;
 	}
 
-#endif /* CONFIG_WCN_DOWNLOAD_FIRMWARE_FROM_HEX */
 
 	memcpy(functionmask, mfirmware->data, 8);
 	if ((functionmask[0] == 0x00) && (functionmask[1] == 0x00)) {
@@ -1195,7 +999,6 @@ static int marlin_firmware_parse_image(struct marlin_firmware *mfirmware)
 		size = img_real_size;
 	}
 
-#ifndef CONFIG_WCN_RESUME_POWER_DOWN
 	if (!mfirmware->is_from_fs && (offset + size) > old_mfirmware_size) {
 		const void *buffer;
 
@@ -1218,53 +1021,10 @@ static int marlin_firmware_parse_image(struct marlin_firmware *mfirmware)
 		mfirmware->data = buffer;
 		mfirmware->priv = buffer;
 	}
-#endif
 
 	return 0;
 }
 
-#ifdef CONFIG_WCN_USB
-int marlin_firmware_write(struct marlin_firmware *fw)
-{
-	int i;
-	int img_count;
-	const struct combin_img_info *img_info;
-	int ret;
-
-	if (!bin_magic_is(fw->data, IMG_HEAD_MAGIC_COMBINE)) {
-		WCN_ERR("Marlin3 USB image must have maigc WCNE\n");
-		ret = marlin_firmware_download_usb(0x40500000, fw->data,
-				0x56F00, PACKET_SIZE);
-		if (ret) {
-			WCN_ERR("%s usb download error\n", __func__);
-			return -1;
-		}
-		marlin_firmware_download_exec_usb(WCN_USB_FW_ADDR);
-		return 0;
-	}
-
-	img_count = marlin_fw_get_img_count(fw->data);
-	img_info = marlin_firmware_get_combin_info(fw->data);
-
-	/* for every img_info */
-	for (i = 0; i < img_count; i++) {
-		if (img_info[i].size + img_info[i].offset > fw->size) {
-			WCN_ERR("%s memory crossover\n", __func__);
-			return -1;
-		}
-		ret = marlin_firmware_download_usb(img_info[i].addr,
-				fw->data + img_info[i].offset,
-				img_info[i].size, PACKET_SIZE);
-		if (ret) {
-			WCN_ERR("%s usb download error\n", __func__);
-			return -1;
-		}
-	}
-
-	marlin_firmware_download_exec_usb(WCN_USB_FW_ADDR);
-	return 0;
-}
-#else
 static int marlin_firmware_write(struct marlin_firmware *mfirmware)
 {
 	int i = 0;
@@ -1309,7 +1069,6 @@ static int marlin_firmware_write(struct marlin_firmware *mfirmware)
 
 	return 0;
 }
-#endif
 
 static void marlin_release_firmware(struct marlin_firmware *mfirmware)
 {
@@ -1428,14 +1187,6 @@ static int btwifi_download_firmware(void)
 		goto OUT;
 	}
 
-#ifdef CONFIG_WCN_USB
-	/**
-	 * marlin3e chip romcode cause this:
-	 * if you didn't send start_usb command
-	 * then you can't read chip id and donwload code.
-	 * so, we must sent start_usb command in here.
-	 */
-#endif
 
 	ret = marlin_firmware_parse_image(mfirmware);
 	if (ret) {
@@ -1455,7 +1206,6 @@ OUT:
 	return ret;
 }
 
-#ifdef CONFIG_AW_BOARD
 static void marlin_bt_wake_int_en(void)
 {
 	if (marlin_dev->bt_wake_host_int_num)
@@ -1613,382 +1363,35 @@ static void marlin_unregistsr_bt_wake(void)
 	disable_irq(marlin_dev->bt_wake_host_int_num);
 	free_irq(marlin_dev->bt_wake_host_int_num, NULL);
 }
-#endif
 
 static int marlin_parse_dt(struct platform_device *pdev)
 {
-#ifdef CONFIG_WCN_PARSE_DTS
-	struct device_node *np = pdev->dev.of_node;
-#endif
-#ifdef CONFIG_WCN_PMIC
-	struct regmap *pmu_apb_gpr;
-	struct wcn_clock_info *clk;
-#endif
 	int ret = -1;
 
 	if (!marlin_dev)
 		return ret;
 
-#if defined(CONFIG_WCN_PARSE_DTS) && defined(CONFIG_WCN_PMIC)
-	clk = &marlin_dev->clk_xtal_26m;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
-	clk->gpio = devm_gpiod_get_optional(&pdev->dev, "xtal-26m-clk-type-gpio",
-					GPIOD_IN);
-	if (IS_ERR(clk->gpio)) {
-		ret = PTR_ERR(clk->gpio);
-		WCN_ERR("xtal-26m-clk gpio get err: %d\n", ret);
-		return ret;
-	}
-	if (!clk->gpio)
-		WCN_INFO("xtal-26m-clk gpio not config\n");
-#else
-	clk->gpio = of_get_named_gpio(np, "xtal-26m-clk-type-gpio", 0);
-	if (!gpio_is_valid(clk->gpio))
-		WCN_INFO("xtal-26m-clk gpio not config\n");
-#endif
 
-	/* xtal-26m-clk-type has priority over than xtal-26m-clk-type-gpio */
-	ret = of_property_read_string(np, "xtal-26m-clk-type",
-				      (const char **)&buf);
-	if (!ret) {
-		WCN_INFO("force config xtal 26m clk %s\n", buf);
-		if (!strncmp(buf, "TCXO", 4))
-			clk->type = WCN_CLOCK_TYPE_TCXO;
-		else if (!strncmp(buf, "TSX", 3))
-			clk->type = WCN_CLOCK_TYPE_TSX;
-		else
-			WCN_ERR("force config xtal 26m clk %s err!\n", buf);
-	} else {
-		WCN_INFO("unforce config xtal 26m clk:%d", clk->type);
-	}
-
-	marlin_dev->dvdd12 = devm_regulator_get(&pdev->dev, "dvdd12");
-	if (IS_ERR(marlin_dev->dvdd12)) {
-		WCN_ERR("Get regulator of dvdd12 error!\n");
-		WCN_ERR("Maybe share the power with mem\n");
-	}
-
-	if (of_property_read_bool(np, "bound-avdd12")) {
-		WCN_INFO("forbid avdd12 power ctrl\n");
-		marlin_dev->bound_avdd12 = true;
-	} else {
-		WCN_INFO("do avdd12 power ctrl\n");
-		marlin_dev->bound_avdd12 = false;
-	}
-
-	marlin_dev->avdd12 = devm_regulator_get(&pdev->dev, "avdd12");
-	if (IS_ERR(marlin_dev->avdd12)) {
-		WCN_ERR("avdd12 err =%ld\n", PTR_ERR(marlin_dev->avdd12));
-		if (PTR_ERR(marlin_dev->avdd12) == -EPROBE_DEFER)
-			return -EPROBE_DEFER;
-		WCN_ERR("Get regulator of avdd12 error!\n");
-	}
-
-	marlin_dev->avdd33 = devm_regulator_get(&pdev->dev, "avdd33");
-	if (IS_ERR(marlin_dev->avdd33)) {
-		if (PTR_ERR(marlin_dev->avdd33) == -EPROBE_DEFER)
-			return -EPROBE_DEFER;
-		WCN_ERR("Get regulator of avdd33 error!\n");
-	}
-
-	marlin_dev->dcxo18 = devm_regulator_get(&pdev->dev, "dcxo18");
-	if (IS_ERR(marlin_dev->dcxo18)) {
-		if (PTR_ERR(marlin_dev->dcxo18) == -EPROBE_DEFER)
-			return -EPROBE_DEFER;
-		WCN_ERR("Get regulator of dcxo18 error!\n");
-	}
-
-	if (of_property_read_bool(np, "bound-dcxo18")) {
-		WCN_INFO("forbid dcxo18 power ctrl\n");
-		marlin_dev->bound_dcxo18 = true;
-	} else {
-		WCN_INFO("do dcxo18 power ctrl\n");
-		marlin_dev->bound_dcxo18 = false;
-	}
-
-	marlin_dev->clk_32k = devm_clk_get(&pdev->dev, "clk_32k");
-	if (IS_ERR(marlin_dev->clk_32k)) {
-		WCN_ERR("can't get wcn clock dts config: clk_32k\n");
-		return -1;
-	}
-
-	marlin_dev->clk_parent = devm_clk_get(&pdev->dev, "source");
-	if (IS_ERR(marlin_dev->clk_parent)) {
-		WCN_ERR("can't get wcn clock dts config: source\n");
-		return -1;
-	}
-	clk_set_parent(marlin_dev->clk_32k, marlin_dev->clk_parent);
-
-	marlin_dev->clk_enable = devm_clk_get(&pdev->dev, "enable");
-	if (IS_ERR(marlin_dev->clk_enable)) {
-		WCN_ERR("can't get wcn clock dts config: enable\n");
-		return -1;
-	}
-#endif /* end of CONFIG_WCN_PARSE_DTS and CONFIG_WCN_PMIC */
-
-#ifdef CONFIG_WCN_PARSE_DTS
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
-	marlin_dev->chip_en = devm_gpiod_get_optional(&pdev->dev, "wl-reg-on",
-							GPIOD_OUT_LOW);
-	if (IS_ERR(marlin_dev->chip_en)) {
-		ret = PTR_ERR(marlin_dev->chip_en);
-		WCN_ERR("chip_en gpio get err: %d\n", ret);
-		return ret;
-	}
-	if (marlin_dev->chip_en) {
-		WCN_INFO("%s chip_en gpio configured\n", __func__);
-	}
-#else
-	marlin_dev->chip_en = of_get_named_gpio(np, "wl-reg-on", 0);
-	if (marlin_dev->chip_en > 0) {
-		WCN_INFO("%s chip_en gpio=%d\n", __func__,
-			 marlin_dev->chip_en);
-		if (!gpio_is_valid(marlin_dev->chip_en)) {
-			WCN_ERR("chip_en gpio is invalid: %d\n",
-				marlin_dev->chip_en);
-			return -EINVAL;
-		}
-		ret = gpio_request(marlin_dev->chip_en, "chip_en");
-		if (ret) {
-			WCN_ERR("gpio chip_en request err: %d\n",
-				marlin_dev->chip_en);
-			marlin_dev->chip_en = 0;
-		}
-	}
-#endif
-#else
 	marlin_dev->chip_en = 0;
-#endif
 
-#ifdef CONFIG_WCN_PARSE_DTS
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
-	marlin_dev->reset = devm_gpiod_get_optional(&pdev->dev, "bt-reg-on",
-							GPIOD_OUT_LOW);
-	if (IS_ERR(marlin_dev->reset)) {
-		ret = PTR_ERR(marlin_dev->reset);
-		WCN_ERR("reset gpio get err: %d\n", ret);
-		return ret;
-	}
-	if (marlin_dev->reset) {
-		WCN_INFO("%s reset gpio configured\n", __func__);
-	}
-#else
-	marlin_dev->reset = of_get_named_gpio(np, "bt-reg-on", 0);
-	if (marlin_dev->reset > 0) {
-		WCN_INFO("%s reset gpio=%d\n", __func__, marlin_dev->reset);
-		if (!gpio_is_valid(marlin_dev->reset)) {
-			WCN_ERR("reset gpio is invalid: %d\n",
-				marlin_dev->reset);
-			return -EINVAL;
-		}
-		ret = gpio_request(marlin_dev->reset, "reset");
-		if (ret) {
-			WCN_ERR("gpio reset request err: %d\n",
-				marlin_dev->reset);
-			marlin_dev->reset = 0;
-		}
-	}
-#endif
-#else
 	marlin_dev->reset = 0;
-#endif
 
-#ifdef CONFIG_WCN_PARSE_DTS
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
-	marlin_dev->int_ap = devm_gpiod_get_optional(&pdev->dev, "pub-int-gpio",
-							GPIOD_IN);
-	if (IS_ERR(marlin_dev->int_ap)) {
-		ret = PTR_ERR(marlin_dev->int_ap);
-		WCN_ERR("int_ap gpio get err: %d\n", ret);
-		return ret;
-	}
-	if (marlin_dev->int_ap) {
-		WCN_INFO("%s int gpio configured\n", __func__);
-	}
-#else
-	marlin_dev->int_ap = of_get_named_gpio(np, "pub-int-gpio", 0);
-	if (marlin_dev->int_ap > 0) {
-		WCN_INFO("%s int gpio=%d\n", __func__, marlin_dev->int_ap);
-		if (!gpio_is_valid(marlin_dev->int_ap)) {
-			WCN_ERR("int irq is invalid: %d\n",
-				marlin_dev->int_ap);
-			return -EINVAL;
-		}
-		ret = gpio_request(marlin_dev->int_ap, "int_ap");
-		if (ret) {
-			WCN_ERR("int_ap request err: %d\n",
-				marlin_dev->int_ap);
-			marlin_dev->int_ap = 0;
-		}
-	}
-#endif
-#else
 	marlin_dev->int_ap = 0;
-#endif
 
-#ifdef CONFIG_WCN_PARSE_DTS
-#ifdef CONFIG_WCN_PMIC
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
-	/* GPIO managed automatically with devm_gpiod_get */
-#else
-	if (gpio_is_valid(clk->gpio)) {
-		ret = gpio_request(clk->gpio, "wcn_xtal_26m_type");
-		if (ret)
-			WCN_ERR("xtal 26m gpio request err: %d\n", ret);
-	}
-#endif
-#endif
-
-	ret = of_property_read_string(np, "unisoc,btwf-file-name",
-				      (const char **)&marlin_dev->btwf_path);
-	if (!ret)
-		strcpy(BTWF_FIRMWARE_PATH, marlin_dev->btwf_path);
-	else
-		sprintf(BTWF_FIRMWARE_PATH, "%s%s", wcn_fw_path[0],
-			WCN_FW_NAME);
-	WCN_DEBUG("btwf firmware path is %s\n", BTWF_FIRMWARE_PATH);
-
-	ret = of_property_read_string(np, "unisoc,gnss-file-name",
-				      (const char **)&marlin_dev->gnss_path);
-	if (!ret) {
-		WCN_INFO("gnss firmware name:%s\n", marlin_dev->gnss_path);
-		strcpy(GNSS_FIRMWARE_PATH, marlin_dev->gnss_path);
-	}
-#else
 	sprintf(BTWF_FIRMWARE_PATH, "%s%s", wcn_fw_path[0], WCN_FW_NAME);
 	WCN_DEBUG("btwf firmware path is %s\n", BTWF_FIRMWARE_PATH);
-#endif /* end of CONFIG_WCN_PARSE_DTS */
 
-#ifdef CONFIG_WCN_PARSE_DTS
-	if (of_property_read_bool(np, "keep-power-on")) {
-		WCN_INFO("wcn config keep power on\n");
-		marlin_dev->no_power_off = true;
-	}
-#else
-#ifndef CONFIG_WCN_POWER_UP_DOWN
-	WCN_INFO("wcn config keep power on\n");
-	marlin_dev->no_power_off = true;
-#endif
-#endif
 
-#ifdef CONFIG_WCN_PARSE_DTS
-	if (of_property_read_bool(np, "bt-wake-host")) {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
-		struct gpio_desc *bt_wake_host_gpio;
-
-		WCN_INFO("wcn config bt wake host\n");
-		marlin_dev->bt_wl_wake_host_en |= BIT(BT_WAKE_HOST);
-		bt_wake_host_gpio = devm_gpiod_get_optional(&pdev->dev,
-						"bt-wake-host-gpio", GPIOD_IN);
-		if (IS_ERR(bt_wake_host_gpio)) {
-			ret = PTR_ERR(bt_wake_host_gpio);
-			WCN_ERR("bt-wake-host-gpio get err: %d\n", ret);
-			return ret;
-		}
-		if (bt_wake_host_gpio)
-			WCN_INFO("%s bt-wake-host-gpio configured\n", __func__);
-#else
-		int bt_wake_host_gpio;
-
-		WCN_INFO("wcn config bt wake host\n");
-		marlin_dev->bt_wl_wake_host_en |= BIT(BT_WAKE_HOST);
-		bt_wake_host_gpio =
-			of_get_named_gpio(np, "bt-wake-host-gpio", 0);
-		WCN_INFO("%s bt-wake-host-gpio=%d\n", __func__,
-			 bt_wake_host_gpio);
-		if (!gpio_is_valid(bt_wake_host_gpio)) {
-			WCN_ERR("int irq is invalid: %d\n",
-				bt_wake_host_gpio);
-			return -EINVAL;
-		}
-		ret = gpio_request(bt_wake_host_gpio, "bt-wake-host-gpio");
-		if (ret)
-			WCN_ERR("bt-wake-host-gpio request err: %d\n",
-				bt_wake_host_gpio);
-#endif
-	}
-#else
-#ifdef CONFIG_BT_WAKE_HOST_EN
 	WCN_INFO("wcn config bt wake host\n");
 	marlin_dev->bt_wl_wake_host_en |= BIT(BT_WAKE_HOST);
-#ifdef CONFIG_AW_BOARD
 	ret = marlin_registsr_bt_wake(&pdev->dev);
 	if (ret)
 		return ret;
-#endif /* end of CONFIG_AW_BOARD */
-#endif /* end of CONFIG_BT_WAKE_HOST_EN */
-#endif /* end of CONFIG_WCN_PARSE_DTS */
 
-#ifdef CONFIG_WCN_PARSE_DTS
-	if (of_property_read_bool(np, "wl-wake-host")) {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
-		struct gpio_desc *wl_wake_host_gpio;
-
-		WCN_INFO("wcn config wifi wake host\n");
-		marlin_dev->bt_wl_wake_host_en |= BIT(WL_WAKE_HOST);
-		wl_wake_host_gpio = devm_gpiod_get_optional(&pdev->dev,
-						"wl-wake-host-gpio", GPIOD_IN);
-		if (IS_ERR(wl_wake_host_gpio)) {
-			ret = PTR_ERR(wl_wake_host_gpio);
-			WCN_ERR("wl-wake-host-gpio get err: %d\n", ret);
-			return ret;
-		}
-		if (wl_wake_host_gpio)
-			WCN_INFO("%s wl-wake-host-gpio configured\n", __func__);
-#else
-		int wl_wake_host_gpio;
-
-		WCN_INFO("wcn config wifi wake host\n");
-		marlin_dev->bt_wl_wake_host_en |= BIT(WL_WAKE_HOST);
-		wl_wake_host_gpio =
-			of_get_named_gpio(np, "wl-wake-host-gpio", 0);
-		WCN_INFO("%s wl-wake-host-gpio=%d\n", __func__,
-			 wl_wake_host_gpio);
-		if (!gpio_is_valid(wl_wake_host_gpio)) {
-			WCN_ERR("int irq is invalid: %d\n",
-				wl_wake_host_gpio);
-			return -EINVAL;
-		}
-		ret = gpio_request(wl_wake_host_gpio, "wl-wake-host-gpio");
-		if (ret)
-			WCN_ERR("wl-wake-host-gpio request err: %d\n",
-				wl_wake_host_gpio);
-#endif
-	}
-#else
-#ifdef CONFIG_WL_WAKE_HOST_EN
 	WCN_INFO("wcn config wifi wake host\n");
 	marlin_dev->bt_wl_wake_host_en |= BIT(WL_WAKE_HOST);
-#endif /* end of CONFIG_WL_WAKE_HOST_EN */
-#endif /* end of CONFIG_WCN_PARSE_DTS */
 
-#ifdef CONFIG_WCN_PARSE_DTS
-	if (of_property_read_bool(np, "wait-ge2")) {
-		WCN_INFO("wait-ge2 need wait gps ready\n");
-		marlin_dev->wait_ge2 = true;
-	}
-#endif
 
-#if defined(CONFIG_WCN_PARSE_DTS) && defined(CONFIG_WCN_PMIC)
-	pmu_apb_gpr = syscon_regmap_lookup_by_phandle(np,
-				"unisoc,syscon-pmu-apb");
-	if (IS_ERR(pmu_apb_gpr)) {
-		WCN_ERR("%s:failed to find pmu_apb_gpr(26M)(ignore)\n",
-				__func__);
-		return -EINVAL;
-	}
-	ret = regmap_read(pmu_apb_gpr, REG_PMU_APB_XTL_WAIT_CNT0,
-					&clk_wait_val);
-	WCN_INFO("marlin2 clk_wait value is 0x%x\n", clk_wait_val);
-
-	ret = of_property_read_u32(np, "unisoc,reg-m2-apb-xtl-wait-addr",
-			&marlin2_clk_wait_reg);
-	if (ret) {
-		WCN_ERR("Did not find reg-m2-apb-xtl-wait-addr\n");
-		return -EINVAL;
-	}
-	WCN_INFO("marlin2 clk reg is 0x%x\n", marlin2_clk_wait_reg);
-#endif
 
 	return 0;
 }
@@ -2188,7 +1591,6 @@ static void __maybe_unused marlin_read_cali_data(void)
 	//complete(&marlin_dev->download_done);
 }
 
-#ifdef CONFIG_WCN_SDIO
 static void marlin_send_sdio_config_to_cp_vendor(void)
 {
 	union wcn_sdiohal_config sdio_cfg = {0};
@@ -2209,16 +1611,8 @@ static void marlin_send_sdio_config_to_cp_vendor(void)
 	 * 010: hisilicon version, keep power (NOT pull chipen) and
 	 *      reset sdio after resume
 	 */
-#if defined(CONFIG_WCN_RESUME_POWER_DOWN)
-	sdio_cfg.cfg.vendor_id = WCN_VENDOR_RESUME_POWER_DOWN;
-	WCN_INFO("sdio_config vendor:[power down after resume]\n");
-#elif defined(CONFIG_WCN_RESUME_KEEPPWR_RESETSDIO)
-	sdio_cfg.cfg.vendor_id = WCN_VENDOR_RESUME_KEEPPWR_RESETSDIO;
-	WCN_INFO("sdio_config vendor:[keeppwr, reset sdio after resume]\n");
-#else
 	sdio_cfg.cfg.vendor_id = WCN_VENDOR_DEFAULT;
 	WCN_DEBUG("sdio_config vendor:[default]\n");
-#endif
 
 	/* bit[4]: sdio_rx_mode: 0: adma; 1: sdma */
 	if (sprdwcn_bus_get_rx_mode()) {
@@ -2249,25 +1643,8 @@ static void marlin_send_sdio_config_to_cp_vendor(void)
 	if (marlin_get_bt_wl_wake_host_en() & BIT(BT_WAKE_HOST)) {
 		sdio_cfg.cfg.bt_wake_host_en = 1;
 		WCN_DEBUG("sdio_config bt_wake_host:[en]\n");
-#if defined(CONFIG_HISI_BOARD)
-		/*
-		 * Hisi only support wakeup by:
-		 * high level - low level for 200ms -high level
-		 */
-		sdio_cfg.cfg.bt_wake_host_trigger_type = 0;
-		WCN_INFO("sdio_config bt_wake_host trigger:[low]\n");
-#elif defined(CONFIG_AML_BOARD)
-		if (wifi_irq_trigger_level() == GPIO_IRQ_LOW) {
-			sdio_cfg.cfg.bt_wake_host_trigger_type = 0;
-			WCN_INFO("sdio_config bt_wake_host trigger:[low]\n");
-		} else {
-			sdio_cfg.cfg.bt_wake_host_trigger_type = 3;
-			WCN_INFO("sdio_config bt_wake_host trigger:[high]\n");
-		}
-#else
 		sdio_cfg.cfg.bt_wake_host_trigger_type = 3;
 		WCN_INFO("sdio_config bt_wake_host trigger:[high]\n");
-#endif
 	}
 
 	/* bit[12:11]: sdio_irq_type:
@@ -2280,12 +1657,7 @@ static void marlin_send_sdio_config_to_cp_vendor(void)
 		sdio_cfg.cfg.sdio_irq_type = 1;
 		WCN_INFO("sdio_config irq:[inband]\n");
 	} else {
-#if defined(CONFIG_AML_BOARD)
-		sdio_cfg.cfg.sdio_irq_type = 3;
-		WCN_INFO("sdio_config sdio_irq:[gpio13]\n");
-#else
 		WCN_INFO("sdio_config sdio_irq:[gpio1]\n");
-#endif
 	}
 
 	/*
@@ -2297,15 +1669,6 @@ static void marlin_send_sdio_config_to_cp_vendor(void)
 	 * 11:pubint gpio irq trigger type high
 	 */
 	if (sprdwcn_bus_get_irq_type() == 0) {
-#if defined(CONFIG_AML_BOARD)
-		if (wifi_irq_trigger_level() == GPIO_IRQ_LOW) {
-			sdio_cfg.cfg.sdio_irq_trigger_type = 0;
-			WCN_INFO("sdio_config sdio_irq trigger:[low]\n");
-		} else {
-			sdio_cfg.cfg.sdio_irq_trigger_type = 3;
-			WCN_INFO("sdio_config sdio_irq trigger:[high]\n");
-		}
-#endif
 	}
 
 	/*
@@ -2321,25 +1684,8 @@ static void marlin_send_sdio_config_to_cp_vendor(void)
 	if (marlin_get_bt_wl_wake_host_en() & BIT(WL_WAKE_HOST)) {
 		sdio_cfg.cfg.wl_wake_host_en = 1;
 		WCN_DEBUG("sdio_config wl_wake_host:[en]\n");
-#if defined(CONFIG_HISI_BOARD)
-		/*
-		 * Hisi only support wakeup by:
-		 * high level - low level for 200ms -high level
-		 */
-		sdio_cfg.cfg.wl_wake_host_trigger_type = 0;
-		WCN_INFO("sdio_config wl_wake_host trigger:[low]\n");
-#elif defined(CONFIG_AML_BOARD)
-		if (wifi_irq_trigger_level() == GPIO_IRQ_LOW) {
-			sdio_cfg.cfg.wl_wake_host_trigger_type = 0;
-			WCN_INFO("sdio_config wl_wake_host trigger:[low]\n");
-		} else {
-			sdio_cfg.cfg.wl_wake_host_trigger_type = 3;
-			WCN_INFO("sdio_config wl_wake_host trigger:[high]\n");
-		}
-#else
 		sdio_cfg.cfg.wl_wake_host_trigger_type = 3;
 		WCN_INFO("sdio_config wl_wake_host trigger:[high]\n");
-#endif
 	}
 
 	/*
@@ -2347,18 +1693,7 @@ static void marlin_send_sdio_config_to_cp_vendor(void)
 	 * WL_WAKEUP_HOST level dyration time per 10ms,
 	 * example: 0:0ms; 3:30ms; 20:200ms
 	 */
-#if defined(CONFIG_HISI_BOARD)
-	/*
-	 * Hisi only support wakeup by:
-	 * high level - low level for 200ms -high level
-	 */
-	sdio_cfg.cfg.wake_host_level_duration_10ms = 20;
-#elif defined(CONFIG_AML_BOARD)
-	/* wakeup level for 30ms */
-	sdio_cfg.cfg.wake_host_level_duration_10ms = 3;
-#else
 	sdio_cfg.cfg.wake_host_level_duration_10ms = 2;
-#endif
 	WCN_INFO("sdio_config wake_host_level_duration_time:[%dms]\n",
 		 (sdio_cfg.cfg.wake_host_level_duration_10ms * 10));
 
@@ -2369,12 +1704,7 @@ static void marlin_send_sdio_config_to_cp_vendor(void)
 	 * 1: if BT_WAKEUP_HOST en, ONLY bt packets can wake host;
 	 *    if WL_WAKEUP_HOST en, ONLY wifi packets can wake host
 	 */
-#if (defined(CONFIG_AML_BOARD) || defined(CONFIG_RK_BOARD))
-	sdio_cfg.cfg.wake_host_data_separation = 1;
-	WCN_DEBUG("sdio_config wake_host_data_separation:[yes]\n");
-#else
 	WCN_INFO("sdio_config wake_host_data_separation:[bt/wifi reuse]\n");
-#endif
 
 #else
 	/* Default config */
@@ -2401,7 +1731,6 @@ static int marlin_send_sdio_config_to_cp(void)
 	return sprdwcn_bus_reg_write(SYNC_ADDR + sdio_config_off,
 				     &(marlin_dev->sync_f.sdio_config), 4);
 }
-#endif
 static int marlin_write_cali_data(void)
 {
 	int ret = 0, init_state = 0, cali_data_offset = 0;
@@ -2438,14 +1767,12 @@ static int marlin_write_cali_data(void)
 				return ret;
 			}
 #endif
-#ifdef CONFIG_WCN_SDIO
 			/*write sdio config to cp*/
 			ret = marlin_send_sdio_config_to_cp();
 			if (ret < 0) {
 				WCN_ERR("write sdio_config error:%d\n", ret);
 				return ret;
 			}
-#endif
 			/*tell cp2 can handle cali data*/
 			init_state = SYNC_CALI_WRITE_DONE;
 			ret = sprdwcn_bus_reg_write(SYNC_ADDR, &init_state, 4);
@@ -2535,11 +1862,9 @@ static int marlin_start_run(void)
 	WCN_DEBUG("marlin_start_run\n");
 
 	marlin_tsx_cali_data_get();
-#ifdef CONFIG_WCN_SLP
 	sdio_pub_int_btwf_en0();
 	/* after chip power on, reset sleep status */
 	slp_mgr_reset();
-#endif
 
 	ret = sprdwcn_bus_reg_read(CP_RESET_REG, &ss_val, 4);
 	if (ret < 0) {
@@ -2566,7 +1891,6 @@ static int marlin_start_run(void)
 	return ret;
 }
 
-#if IS_ENABLED(CONFIG_AW_BIND_VERIFY) || IS_ENABLED(CONFIG_RK_WIFI_DEVICE_UWE5622)
 #include <crypto/sha2.h>
 
 static void expand_seed(u8 *seed, u8 *out)
@@ -2672,7 +1996,6 @@ static int marlin_bind_verify(void)
 
 	return ret;
 }
-#endif
 
 static int check_cp_ready(void)
 {
@@ -2693,7 +2016,6 @@ static int check_cp_ready(void)
 				marlin_dev->sync_f.prj_type);
 		if (marlin_dev->sync_f.init_status == SYNC_ALL_FINISHED)
 			i = 0;
-#if IS_ENABLED(CONFIG_AW_BIND_VERIFY) || IS_ENABLED(CONFIG_RK_WIFI_DEVICE_UWE5622)
 		else if (marlin_dev->sync_f.init_status ==
 			SYNC_VERIFY_WAITING) {
 			ret = marlin_bind_verify();
@@ -2704,7 +2026,6 @@ static int check_cp_ready(void)
 			}
 			msleep(20);  /* Give firmware time to process verify data */
 		}
-#endif
 		else
 			msleep(20);
 		if (i > 10)
@@ -2719,9 +2040,7 @@ static int gnss_start_run(void)
 	unsigned int temp;
 
 	WCN_INFO("gnss start run enter ");
-#ifdef CONFIG_WCN_SLP
 	sdio_pub_int_gnss_en0();
-#endif
 	ret = sprdwcn_bus_reg_read(GNSS_CP_RESET_REG, &temp, 4);
 	if (ret < 0) {
 		WCN_ERR("%s marlin3_gnss read reset reg error:%d\n",
@@ -2740,73 +2059,11 @@ static int gnss_start_run(void)
 	return ret;
 }
 
-#if defined CONFIG_UWE5623 || defined CONFIG_CHECK_DRIVER_BY_CHIPID
-#ifdef CONFIG_WCN_SDIO
-static int marlin_reset_by_128_bit(void)
-{
-	unsigned char reg;
 
-	WCN_INFO("%s entry\n", __func__);
-	if (sprdwcn_bus_aon_readb(REG_CP_RST_CHIP, &reg)) {
-		WCN_ERR("%s line:%d\n", __func__, __LINE__);
-		return -1;
-	}
-
-	reg |= 1;
-	if (sprdwcn_bus_aon_writeb(REG_CP_RST_CHIP, reg)) {
-		WCN_ERR("%s line:%d\n", __func__, __LINE__);
-		return -1;
-	}
-
-	return 0;
-}
-#endif
-#endif
-
-#ifdef CONFIG_HISI_BOARD
-static unsigned int hi_gpio_set_value(unsigned int gpio, unsigned int value)
-{
-	int status;
-
-	WCN_INFO("%s entry\n", __func__);
-
-	status = HI_DRV_GPIO_SetDirBit(gpio, HI_DIR_OUT);
-	if (status != HI_SUCCESS) {
-		WCN_ERR("gpio(%d) HI_DRV_GPIO_SetDirBit HI_DIR_OUT failed\n",
-			gpio);
-		return status;
-	}
-	mdelay(RESET_DELAY);
-	status = HI_DRV_GPIO_WriteBit(gpio, value);
-	if (status != HI_SUCCESS) {
-		WCN_ERR("gpio(%d) HI_DRV_GPIO_WriteBit value(%d) failed\n",
-			gpio, value);
-		return status;
-	}
-
-	return HI_SUCCESS;
-}
-#endif
 
 static int marlin_reset(int val)
 {
-#ifndef CONFIG_CHECK_DRIVER_BY_CHIPID
-#ifdef CONFIG_UWE5623
-	#ifdef CONFIG_WCN_SDIO
-	marlin_reset_by_128_bit();
-	#endif
-#endif
-#else /*CONFIG_CHECK_DRIVER_BY_CHIPID*/
-	if (wcn_get_chip_model() == WCN_CHIP_MARLIN3E)
-		marlin_reset_by_128_bit();
-#endif
 
-#ifdef CONFIG_HISI_BOARD
-	/* As for Hisi platform, repull reset pin to reset wcn chip. */
-	hi_gpio_set_value(RTL_REG_RST_GPIO, 0);
-	mdelay(RESET_DELAY);
-	hi_gpio_set_value(RTL_REG_RST_GPIO, 1);
-#endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
 	if (!IS_ERR_OR_NULL(marlin_dev->reset)) {
@@ -2831,23 +2088,6 @@ static int chip_reset_release(int val)
 {
 	static unsigned int reset_count;
 
-#if (defined(CONFIG_AML_BOARD) && defined(CONFIG_WCN_RESET_PIN_CONNECTED))
-	/* As for amlogic platform,
-	 * 1. chipen pin connected with WL_EN pin, reset pin connected with
-	 * BT_EN pin. But amlogic iptv source code won't pull BT_EN(reset) pin.
-	 * Unisoc module will change reset pin NC defaultly. This means reset
-	 * pin will be disconnected with BT_EN pin.
-	 * 2. BT wake host will judge both BT_EN pin and BT_WAKE_HOST pin.
-	 */
-	if (val) {
-		if (reset_count == 0)
-			extern_bt_set_enable(1);
-		reset_count++;
-	} else {
-		extern_bt_set_enable(0);
-		reset_count--;
-	}
-#else
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
 	if (IS_ERR_OR_NULL(marlin_dev->reset))
 		return 0;
@@ -2877,7 +2117,6 @@ static int chip_reset_release(int val)
 		reset_count--;
 	}
 #endif
-#endif
 
 	return 0;
 }
@@ -2885,26 +2124,7 @@ void marlin_chip_en(bool enable, bool reset)
 {
 	static unsigned int chip_en_count;
 
-#ifdef CONFIG_AML_BOARD
-	if (enable) {
-		if (chip_en_count == 0) {
-			extern_wifi_set_enable(0);
-			msleep(100);
-			extern_wifi_set_enable(1);
-			WCN_INFO("marlin chip en pull up\n");
-		}
-		chip_en_count++;
-	} else {
-		chip_en_count--;
-		if (chip_en_count == 0) {
-			extern_wifi_set_enable(0);
-			WCN_INFO("marlin chip en pull down\n");
-		}
-	}
-	return;
-#endif
 
-#ifdef CONFIG_AW_BOARD
 	if (enable) {
 		if (chip_en_count == 0) {
 			msleep(100);
@@ -2918,7 +2138,6 @@ void marlin_chip_en(bool enable, bool reset)
 		}
 	}
 	return;
-#endif
 
 	/*
 	 * Incar board pull chipen gpio at pin control.
@@ -3087,34 +2306,24 @@ static void __maybe_unused set_fm_supe_freq(int subsys, int val, unsigned long s
  */
 static void power_state_notify_or_not(int subsys, int poweron)
 {
-#ifndef CONFIG_WCN_LOOPCHECK
-	return;
-#endif
 
 	if (poweron == 1) {
 		set_cp_mem_status(subsys, poweron);
-#ifdef CONFIG_WCN_FM
-		set_fm_supe_freq(subsys, poweron, marlin_dev->power_state);
-#endif
 	}
 
 	if ((test_bit(MARLIN_BLUETOOTH, &marlin_dev->power_state) +
 	      test_bit(MARLIN_FM, &marlin_dev->power_state) +
 	      test_bit(MARLIN_WIFI, &marlin_dev->power_state) +
 	      test_bit(MARLIN_MDBG, &marlin_dev->power_state)) == 1) {
-#ifdef CONFIG_WCN_LOOPCHECK
 		WCN_DEBUG("only one module open, need to notify loopcheck\n");
 		start_loopcheck();
-#endif
 		marlin_dev->loopcheck_status_change = 1;
 		wakeup_loopcheck_int();
 	}
 
 	if (((marlin_dev->power_state) & MARLIN_MASK) == 0) {
-#ifdef CONFIG_WCN_LOOPCHECK
 		WCN_DEBUG("marlin close, need to notify loopcheck\n");
 		stop_loopcheck();
-#endif
 		marlin_dev->loopcheck_status_change = 1;
 		wakeup_loopcheck_int();
 
@@ -3198,90 +2407,9 @@ static void pre_gnss_download_firmware(struct work_struct *work)
 
 }
 
-#ifdef CONFIG_WCN_USB
-static unsigned char fdl_hex_buf[] = {
-#include "../fw/usb_fdl.bin.hex"
-};
-
-#define FDL_HEX_SIZE sizeof(fdl_hex_buf)
-
-static int wcn_usb_fdl_download(void)
-{
-	int ret;
-	struct marlin_firmware *firmware;
-
-	firmware = kmalloc(sizeof(struct marlin_firmware), GFP_KERNEL);
-	if (!firmware)
-		return -ENOMEM;
-
-	WCN_INFO("marlin %s from wcnmodem.bin.hex start!\n", __func__);
-	firmware->data = fdl_hex_buf;
-	firmware->size = FDL_HEX_SIZE;
-	firmware->is_from_fs = 0;
-	firmware->priv = NULL;
-
-	ret = marlin_firmware_parse_image(firmware);
-	if (ret) {
-		WCN_ERR("%s firmware parse AA\\AB error\n", __func__);
-		goto OUT;
-	}
-
-	ret = marlin_firmware_write(firmware);
-	if (ret) {
-		WCN_ERR("%s firmware write error\n", __func__);
-		goto OUT;
-	}
-OUT:
-	marlin_release_firmware(firmware);
-
-	return ret;
-}
-
-static void btwifi_download_fdl_firmware(void)
-{
-	int ret;
-
-	marlin_firmware_download_start_usb();
-	wcn_get_chip_name();
-
-	if (wcn_usb_fdl_download()) {
-		WCN_INFO("fdl download err\n");
-		return;
-	}
-	msleep(100);
-
-	init_completion(&marlin_dev->carddetect_done);
-	marlin_reset(true);
-	mdelay(1);
-
-	ret = wait_for_completion_timeout(&marlin_dev->carddetect_done,
-		msecs_to_jiffies(CARD_DETECT_WAIT_MS));
-	if (ret == 0) {
-		WCN_ERR("first wait scan error!\n");
-		return;
-	}
-}
-#endif
 
 static void pre_btwifi_download_sdio(struct work_struct *work)
 {
-#ifdef CONFIG_WCN_USB
-	/*
-	 * Fix Bug 1349945.
-	 * Because the usb vbus can't be controlled on some platforms,
-	 * So, BT WIFI can't work after ap sys reboot, the reason is cp state is
-	 * not rebooted. So, wen need pull reset pin to reset cp.
-	 * But on cp init, set the reset_hold reg to keep iram for dump mem,
-	 * it's lead to the chip can't reset cache and power state. So that,
-	 * the chip can't work normal.
-	 * To solve this problem, we need a fdl to clear the reset_hold reg
-	 * before re-reset. After clear the reset_hold reg, then reset chip
-	 * again and normal boot system.
-	 */
-	btwifi_download_fdl_firmware();
-
-	marlin_firmware_download_start_usb();
-#endif
 	wcn_get_chip_name();
 
 	if (btwifi_download_firmware() == 0 &&
@@ -3295,20 +2423,10 @@ static void pre_btwifi_download_sdio(struct work_struct *work)
 			sprdwcn_bus_set_carddump_status(true);
 			return;
 		}
-#ifdef CONFIG_MEM_PD
-		mem_pd_save_bin();
-#endif
-#ifdef CONFIG_CPLOG_DEBUG
-		wcn_debug_init();
-#endif
 		sprdwcn_bus_runtime_get();
 
-#ifndef CONFIG_WCND
 		get_cp2_version();
-#ifndef CONFIG_CPLOG_DEBUG
 		switch_cp2_log(false);
-#endif
-#endif
 		complete(&marlin_dev->download_done);
 	}
 }
@@ -3316,18 +2434,6 @@ static void pre_btwifi_download_sdio(struct work_struct *work)
 /* for example: wifipa bound XTLEN3 */
 static int pmic_bound_xtl_assert(unsigned int enable)
 {
-#if defined(CONFIG_WCN_PMIC) && !defined(CONFIG_WCN_PCIE)
-	unsigned int val;
-
-	regmap_read(reg_map, ANA_REG_GLB_LDO_XTL_EN10, &val);
-	WCN_INFO("%s:%d, XTL_EN10 =0x%x\n", __func__, enable, val);
-	regmap_update_bits(reg_map,
-			   ANA_REG_GLB_LDO_XTL_EN10,
-			   BIT_LDO_WIFIPA_EXT_XTL3_EN,
-			   enable);
-	regmap_read(reg_map, ANA_REG_GLB_LDO_XTL_EN10, &val);
-	WCN_INFO("after XTL_EN10 =0x%x\n", val);
-#endif
 	return 0;
 }
 
@@ -3389,31 +2495,6 @@ static void set_wifipa_status(int subsys, int val)
 	}
 }
 
-#if defined(CONFIG_WCN_SDIO) && defined(CONFIG_RK_BOARD)
-#define CHIP_START_RETRIES 3
-/*
- * Some boots the SDIO link comes up but the chip does not answer register
- * reads (chip ID read times out with -110), and firmware loading then fails.
- * A power cycle of the chip fixes it, so try that a few times here.
- */
-static void chip_check_alive(void)
-{
-	int i;
-
-	for (i = 1; i <= CHIP_START_RETRIES; i++) {
-		if (marlin_get_wcn_chipid())
-			return;
-		WCN_ERR("chip does not answer, resetting it (try %d of %d)\n",
-			i, CHIP_START_RETRIES);
-		if (sprdwcn_bus_hw_reset() < 0)
-			break;
-	}
-	if (marlin_get_wcn_chipid())
-		WCN_INFO("chip answers after reset\n");
-	else
-		WCN_ERR("chip still does not answer, giving up\n");
-}
-#endif
 
 /*
  * RST_N (LOW)
@@ -3426,10 +2507,8 @@ int chip_power_on(int subsys)
 {
 	WCN_DEBUG("%s\n", __func__);
 
-#ifndef CONFIG_WCN_PCIE
 	/* may be we can call reinit_completion api */
 	init_completion(&marlin_dev->carddetect_done);
-#endif
 	marlin_avdd18_dcxo_enable(true);
 	marlin_clk_enable(true);
 	marlin_digital_power_enable(true);
@@ -3441,25 +2520,15 @@ int chip_power_on(int subsys)
 	sprdwcn_bus_driver_register();
 
 
-#ifndef CONFIG_WCN_PCIE
 	sprdwcn_bus_rescan();
 	if (wait_for_completion_timeout(&marlin_dev->carddetect_done,
 		msecs_to_jiffies(CARD_DETECT_WAIT_MS)) == 0) {
 		WCN_ERR("wait SDIO rescan card time out\n");
 		return -1;
 	}
-#if defined(CONFIG_WCN_SDIO) && defined(CONFIG_RK_BOARD)
-	chip_check_alive();
-#endif
 	loopcheck_first_boot_set();
-#ifdef CONFIG_MEM_PD
-	mem_pd_poweroff_deinit();
-#endif
-#ifdef CONFIG_WCN_SDIO
 	if (marlin_int_ap_present())
 		sdio_pub_int_poweron(true);
-#endif
-#endif
 
 	return 0;
 }
@@ -3477,17 +2546,10 @@ static int chip_power_off(int subsys)
 	chip_reset_release(0);
 	marlin_dev->wifi_need_download_ini_flag = 0;
 	marlin_dev->power_state = 0;
-#ifndef CONFIG_WCN_PCIE
-#ifdef CONFIG_MEM_PD
-	mem_pd_poweroff_deinit();
-#endif
 	sprdwcn_bus_remove_card();
-#endif
 	loopcheck_first_boot_clear();
-#ifdef CONFIG_WCN_SDIO
 	if (marlin_int_ap_present())
 		sdio_pub_int_poweron(false);
-#endif
 
 	return 0;
 }
@@ -3498,9 +2560,7 @@ static int __maybe_unused gnss_powerdomain_open(void)
 	int ret = 0, retry_cnt = 0;
 	unsigned int temp;
 
-#ifndef CONFIG_WCN_GNSS
 	return 0;
-#endif
 
 	WCN_INFO("%s\n", __func__);
 
@@ -3555,9 +2615,7 @@ static int gnss_powerdomain_close(void)
 	int ret = 0;
 	unsigned int temp;
 
-#ifndef CONFIG_WCN_GNSS
 	return 0;
-#endif
 
 	WCN_INFO("%s\n", __func__);
 
@@ -3642,18 +2700,6 @@ static int marlin_set_power(int subsys, int val)
 			}
 			set_wifipa_status(subsys, val);
 			set_bit(subsys, &marlin_dev->power_state);
-#ifdef CONFIG_WCN_GNSS
-			WCN_INFO("GNSS start to auto download\n");
-			schedule_work(&marlin_dev->gnss_dl_wq);
-			timeleft
-				= wait_for_completion_timeout(
-				&marlin_dev->gnss_download_done, 10*HZ);
-			if (!timeleft) {
-				WCN_ERR("GNSS download timeout\n");
-				goto out;
-			}
-			WCN_INFO("gnss auto download finished and run ok\n");
-#endif
 			WCN_INFO("then marlin start to download\n");
 			schedule_work(&marlin_dev->download_wq);
 			timeleft = wait_for_completion_timeout(
@@ -3669,12 +2715,6 @@ static int marlin_set_power(int subsys, int val)
 			WCN_DEBUG("mutex_unlock\n");
 			mutex_unlock(&marlin_dev->power_lock);
 			power_state_notify_or_not(subsys, val);
-#ifdef CONFIG_WCN_GNSS
-			if (subsys == WCN_AUTO) {
-				marlin_set_power(WCN_AUTO, false);
-				return 0;
-			}
-#endif
 			if (subsys == MARLIN_GNSS) {
 				marlin_set_power(MARLIN_GNSS, false);
 				marlin_set_power(MARLIN_GNSS, true);
@@ -3717,17 +2757,6 @@ static int marlin_set_power(int subsys, int val)
 				WCN_INFO("BTWF ready, GPS start to download\n");
 				set_wifipa_status(subsys, val);
 				set_bit(subsys, &marlin_dev->power_state);
-#ifdef CONFIG_WCN_GNSS
-				gnss_powerdomain_open();
-
-				schedule_work(&marlin_dev->gnss_dl_wq);
-				timeleft = wait_for_completion_timeout(
-					&marlin_dev->gnss_download_done, 10*HZ);
-				if (!timeleft) {
-					WCN_ERR("GNSS download timeout\n");
-					goto out;
-				}
-#endif
 				WCN_INFO("GNSS download finished and ok\n");
 
 			} else {
@@ -3762,17 +2791,6 @@ static int marlin_set_power(int subsys, int val)
 				marlin_dev->download_finish_flag = 1;
 
 				WCN_INFO("marlin dl finished and run ok\n");
-#ifdef CONFIG_WCN_GNSS
-				WCN_INFO("GNSS start to download\n");
-				schedule_work(&marlin_dev->gnss_dl_wq);
-				timeleft = wait_for_completion_timeout(
-					&marlin_dev->gnss_download_done, 10*HZ);
-				if (!timeleft) {
-					WCN_ERR("then GNSS download timeout\n");
-					goto out;
-				}
-				WCN_INFO("then gnss dl finished and ok\n");
-#endif
 
 			}
 			/* 5.2 only download marlin, and then
@@ -3791,9 +2809,6 @@ static int marlin_set_power(int subsys, int val)
 				}
 				marlin_dev->download_finish_flag = 1;
 				WCN_INFO("BTWF download finished and run ok\n");
-#ifdef CONFIG_WCN_GNSS
-				gnss_powerdomain_close();
-#endif
 			}
 		}
 		/* power on together's Action */
@@ -3840,9 +2855,6 @@ static int marlin_set_power(int subsys, int val)
 		}
 
 		set_cp_mem_status(subsys, val);
-#ifdef CONFIG_WCN_FM
-		set_fm_supe_freq(subsys, val, marlin_dev->power_state);
-#endif
 		power_state_notify_or_not(subsys, val);
 
 		WCN_INFO("wcn chip start power off!\n");
@@ -3862,9 +2874,6 @@ static int marlin_set_power(int subsys, int val)
 
 out:
 	sprdwcn_bus_runtime_put();
-#ifdef CONFIG_MEM_PD
-	mem_pd_poweroff_deinit();
-#endif
 	sprdwcn_bus_driver_unregister();
 	marlin_clk_enable(false);
 	marlin_digital_power_enable(false);
@@ -3945,17 +2954,12 @@ EXPORT_SYMBOL_GPL(is_first_power_on);
 int cali_ini_need_download(enum marlin_sub_sys subsys)
 {
 	unsigned int pd_wifi_st = 0;
-#ifdef CONFIG_AW_BOARD
 /*
  * Fix SPCSS00757820, wifi&bt on/off frequently & fast,
  * need download ini but don't download
  */
 	return 1;
-#endif
 
-#ifdef CONFIG_MEM_PD
-	pd_wifi_st = mem_pd_wifi_state();
-#endif
 	if ((marlin_dev->wifi_need_download_ini_flag == 1) || pd_wifi_st) {
 		WCN_INFO("cali_ini_need_download return 1\n");
 		return 1;	/* the first */
@@ -4019,31 +3023,16 @@ int marlin_reset_reg(void)
 		ret = -1;
 	}
 
-	#ifdef CONFIG_WCN_SDIO
 	/* Temporary modification for UWE5623:
 	 * cmd52 read/write timeout -110 issue.
 	 */
 	marlin_read_test_after_reset();
-	#endif
 	return ret;
 }
 EXPORT_SYMBOL_GPL(marlin_reset_reg);
 
 int start_marlin(u32 subsys)
 {
-#ifdef CONFIG_WCN_PCIE
-	WCN_INFO("%s [%s],power_status=%ld\n", __func__, strno(subsys),
-		 marlin_dev->power_state);
-	if (marlin_dev->download_finish_flag == 1) {
-		WCN_INFO("firmware have download\n");
-		return 0;
-	}
-	set_bit(subsys, &marlin_dev->power_state);
-	pcie_boot(subsys);
-	marlin_dev->download_finish_flag = 1;
-
-	return 0;
-#else
 	WCN_INFO("%s [%s]\n", __func__, strno(subsys));
 	if (sprdwcn_bus_get_carddump_status() != 0) {
 		WCN_ERR("%s SDIO card dump\n", __func__);
@@ -4066,18 +3055,12 @@ int start_marlin(u32 subsys)
 	}
 	marlin_set_power(subsys, true);
 
-#ifdef CONFIG_MEM_PD
-	return mem_pd_mgr(subsys, true);
-#else
 	return 0;
-#endif
-#endif
 }
 EXPORT_SYMBOL_GPL(start_marlin);
 
 int stop_marlin(u32 subsys)
 {
-#ifndef CONFIG_WCN_PCIE
 	if (sprdwcn_bus_get_carddump_status() != 0) {
 		WCN_ERR("%s SDIO card dump\n", __func__);
 		return -1;
@@ -4088,15 +3071,8 @@ int stop_marlin(u32 subsys)
 		return -1;
 	}
 
-#ifdef CONFIG_MEM_PD
-	mem_pd_mgr(subsys, false);
-#endif
 
 	return marlin_set_power(subsys, false);
-#else
-	clear_bit(subsys, &marlin_dev->power_state);
-	return 0;
-#endif
 }
 EXPORT_SYMBOL_GPL(stop_marlin);
 
@@ -4111,10 +3087,6 @@ static void marlin_power_wq(struct work_struct *work)
 static void marlin_reset_notify_init(void);
 static int marlin_probe(struct platform_device *pdev)
 {
-#ifdef CONFIG_WCN_PMIC
-	struct device_node *regmap_np;
-	struct platform_device *pdev_regmap = NULL;
-#endif
 
 	marlin_dev = devm_kzalloc(&pdev->dev,
 			sizeof(struct marlin_device), GFP_KERNEL);
@@ -4142,16 +3114,12 @@ static int marlin_probe(struct platform_device *pdev)
 #endif
 	init_completion(&ge2_completion);
 	init_completion(&marlin_dev->carddetect_done);
-#ifdef CONFIG_WCN_SLP
 	slp_mgr_init();
-#endif
 	/* register ops */
 	wcn_bus_init();
 	sprdwcn_bus_register_rescan_cb(marlin_scan_finish);
 	/* sdiom_init or pcie_init */
 	sprdwcn_bus_preinit();
-#ifndef CONFIG_WCN_PCIE
-#ifdef CONFIG_WCN_SDIO
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
 	if (marlin_dev->int_ap)
 		sdio_pub_int_init(desc_to_gpio(marlin_dev->int_ap));
@@ -4159,26 +3127,16 @@ static int marlin_probe(struct platform_device *pdev)
 	if (marlin_dev->int_ap > 0)
 		sdio_pub_int_init(marlin_dev->int_ap);
 #endif
-#endif
-#ifdef CONFIG_MEM_PD
-	mem_pd_init();
-#endif
 	proc_fs_init();
 	log_dev_init();
 	mdbg_atcmd_owner_init();
 	wcn_op_init();
-#endif
-#ifndef CONFIG_WCND
 	loopcheck_init();
-#endif
 
 	flag_reset = 0;
 	/*notify subsys do reset, when cp2 was dead*/
 	marlin_reset_notify_init();
 
-#ifdef CONFIG_WCN_PCIE
-	chip_power_on(WCN_AUTO);
-#endif
 
 	INIT_WORK(&marlin_dev->download_wq, pre_btwifi_download_sdio);
 	INIT_WORK(&marlin_dev->gnss_dl_wq, pre_gnss_download_firmware);
@@ -4188,27 +3146,6 @@ static int marlin_probe(struct platform_device *pdev)
 			      msecs_to_jiffies(POWER_WQ_DELAYED_MS));
 #endif
 
-#ifdef CONFIG_WCN_PMIC
-	regmap_np = of_find_compatible_node(NULL, NULL, "sprd,pmic-glb");
-	if (!regmap_np) {
-		WCN_ERR("get pmic glb node fail\n");
-		return -ENODEV;
-	}
-
-	pdev_regmap = of_find_device_by_node(regmap_np);
-	if (!pdev_regmap) {
-		of_node_put(regmap_np);
-		WCN_ERR("get pmic device node fail\n");
-		return -ENODEV;
-	}
-
-	reg_map = dev_get_regmap(pdev_regmap->dev.parent, NULL);
-	if (!reg_map) {
-		WCN_ERR("get regmap error\n");
-		of_node_put(regmap_np);
-		return PTR_ERR(reg_map);
-	}
-#endif
 
 	WCN_INFO("marlin_probe ok!\n");
 
@@ -4221,26 +3158,17 @@ static void marlin_remove(struct platform_device *pdev)
 static int marlin_remove(struct platform_device *pdev)
 #endif
 {
-#if (defined(CONFIG_BT_WAKE_HOST_EN) && defined(CONFIG_AW_BOARD))
 	marlin_unregistsr_bt_wake();
-#endif
 	cancel_work_sync(&marlin_dev->download_wq);
 	cancel_work_sync(&marlin_dev->gnss_dl_wq);
 	cancel_delayed_work_sync(&marlin_dev->power_wq);
-#ifndef CONFIG_WCND
 	loopcheck_deinit();
-#endif
 	wcn_op_exit();
 	mdbg_atcmd_owner_deinit();
 	log_dev_exit();
 	proc_fs_exit();
-#ifdef CONFIG_WCN_SDIO
 	if (marlin_int_ap_present())
 		sdio_pub_int_deinit();
-#endif
-#ifdef CONFIG_MEM_PD
-	mem_pd_exit();
-#endif
 	sprdwcn_bus_deinit();
 	if ((marlin_dev->power_state != 0) && (!marlin_dev->no_power_off)) {
 		WCN_INFO("marlin some subsys power is on, warning!\n");
@@ -4249,9 +3177,7 @@ static int marlin_remove(struct platform_device *pdev)
 		marlin_chip_en(false, false);
 	}
 	wcn_bus_deinit();
-#ifdef CONFIG_WCN_SLP
 	slp_mgr_deinit();
-#endif
 	marlin_gpio_free(pdev);
 	mutex_destroy(&marlin_dev->power_lock);
 	vfree(marlin_dev->firmware.data);
@@ -4281,12 +3207,6 @@ static void marlin_shutdown(struct platform_device *pdev)
 		marlin_chip_en(false, false);
 	}
 
-#if (defined(CONFIG_HISI_BOARD) && defined(CONFIG_WCN_USB))
-	/* As for Hisi platform, repull reset pin to reset wcn chip. */
-	hi_gpio_set_value(RTL_REG_RST_GPIO, 0);
-	mdelay(RESET_DELAY);
-	hi_gpio_set_value(RTL_REG_RST_GPIO, 1);
-#endif
 	WCN_INFO("marlin_shutdown end\n");
 }
 
@@ -4294,10 +3214,8 @@ static int marlin_suspend(struct device *dev)
 {
 
 	WCN_INFO("[%s]enter\n", __func__);
-#if (defined(CONFIG_BT_WAKE_HOST_EN) && defined(CONFIG_AW_BOARD))
 	/* enable wcn wake host irq. */
 	marlin_bt_wake_int_en();
-#endif
 
 	return 0;
 }
@@ -4359,10 +3277,8 @@ EXPORT_SYMBOL_GPL(marlin_reset_callback_unregister);
 static int marlin_resume(struct device *dev)
 {
 	WCN_INFO("[%s]enter\n", __func__);
-#if (defined(CONFIG_BT_WAKE_HOST_EN) && defined(CONFIG_AW_BOARD))
 	/* disable wcn wake host irq. */
 	marlin_bt_wake_int_dis();
-#endif
 
 	return 0;
 }
@@ -4382,16 +3298,12 @@ static struct platform_driver marlin_driver = {
 		.owner = THIS_MODULE,
 		.name = "uwe_bsp",
 		.pm = &marlin_pm_ops,
-#ifdef CONFIG_WCN_PARSE_DTS
-		.of_match_table = marlin_match_table,
-#endif
 	},
 	.probe = marlin_probe,
 	.remove = marlin_remove,
 	.shutdown = marlin_shutdown,
 };
 
-#ifndef CONFIG_WCN_PARSE_DTS
 static void uwe_release(struct device *dev)
 {
 	WCN_INFO("[%s]enter\n", __func__);
@@ -4403,30 +3315,21 @@ static struct platform_device uwe_device = {
 		.release = uwe_release,
 	}
 };
-#endif
 
 static int __init marlin_init(void)
 {
 	WCN_INFO("marlin_init entry!\n");
 
-#ifndef CONFIG_WCN_PARSE_DTS
 	platform_device_register(&uwe_device);
-#endif
 	return platform_driver_register(&marlin_driver);
 }
-#ifdef CONFIG_WCN_BSP_DRIVER_BUILDIN
-late_initcall(marlin_init);
-#else
 module_init(marlin_init);
-#endif
 
 static void __exit marlin_exit(void)
 {
 	WCN_INFO("marlin_exit entry!\n");
 
-#ifndef CONFIG_WCN_PARSE_DTS
 	platform_device_unregister(&uwe_device);
-#endif
 	platform_driver_unregister(&marlin_driver);
 
 	WCN_INFO("marlin_exit end!\n");

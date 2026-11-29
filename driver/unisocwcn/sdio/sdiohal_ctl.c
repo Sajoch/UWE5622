@@ -119,11 +119,7 @@ int tp_tx_flag;
 int tp_tx_buf_cnt = TP_TX_BUF_CNT;
 int tp_tx_buf_len = TP_TX_BUF_LEN;
 int rx_pop_cnt;
-#ifdef CONFIG_SPRD_DEBUG
-long int sdiohal_log_level = SDIOHAL_NORMAL_LEVEL;
-#else
 long int sdiohal_log_level;
-#endif
 
 #if TCP_TEST_RX
 struct completion tp_rx_completed;
@@ -751,12 +747,6 @@ static irqreturn_t sdiohal_public_isr(int irq, void *para)
 
 static int sdiohal_test_int_init(unsigned char func_tag)
 {
-#ifdef CONFIG_WCN_PARSE_DTS
-	struct device_node *np;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
-	struct gpio_desc *pub_gpio_desc = NULL;
-#endif
-#endif
 #if LINUX_VERSION_CODE < KERNEL_VERSION(7, 1, 0)
 	unsigned int pub_gpio_num = 0;
 #endif
@@ -768,32 +758,6 @@ static int sdiohal_test_int_init(unsigned char func_tag)
 	else if (func_tag == SDIOHAL_GNSS_DUMP_FUNC)
 		INIT_WORK(&sdiohal_int_wq, sdiohal_gnss_dump_wq);
 
-#ifdef CONFIG_WCN_PARSE_DTS
-	np = of_find_node_by_name(NULL, "uwe-bsp");
-	if (!np) {
-		sdiohal_err("dts node not found");
-		return -1;
-	}
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
-	pub_gpio_desc = fwnode_gpiod_get_index(
-		of_fwnode_handle(np), "int-gpio", 0,
-		GPIOD_IN, "sdiohal-int-irq");
-	if (IS_ERR(pub_gpio_desc)) {
-		sdiohal_err("can not get int gpio\n");
-		return PTR_ERR(pub_gpio_desc);
-	}
-
-	ret = gpiod_direction_input(pub_gpio_desc);
-	if (ret < 0) {
-		sdiohal_err("gpio input set fail!!!");
-		return ret;
-	}
-
-	sdiohal_public_irq = gpiod_to_irq(pub_gpio_desc);
-#else
-	pub_gpio_num = of_get_named_gpio(np, "int-gpio", 0);
-#endif
-#endif
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
 	/* GPIO already configured above */
 #else
@@ -983,18 +947,6 @@ static ssize_t at_cmd_write(struct file *filp,
 		return count;
 	}
 
-#ifdef SDIO_RESET_DEBUG
-	if (strncmp(cmd_buf + PUB_HEAD_RSV, "reset", 5) == 0) {
-		if ((strncmp(cmd_buf + PUB_HEAD_RSV, "reset_disable_apb",
-			17) == 0))
-			sdiohal_disable_apb_reset();
-		else if (strncmp(cmd_buf + PUB_HEAD_RSV, "reset_full", 10) == 0)
-			sdiohal_reset(1);
-		else
-			sdiohal_reset(0);
-		return count;
-	}
-#endif
 
 	if (strncmp(cmd_buf + PUB_HEAD_RSV, "rst_test", 8) == 0) {
 		marlin_reset_reg();

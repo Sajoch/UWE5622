@@ -21,10 +21,8 @@
 #include <linux/sched.h>
 #endif
 #include <wcn_bus.h>
-#ifdef CONFIG_WCN_SLP
 #include "../sleep/sdio_int.h"
 #include "../sleep/slp_mgr.h"
-#endif
 
 #define PERFORMANCE_COUNT 100
 #define SDIOHAL_PRINTF_LEN (16)
@@ -80,9 +78,6 @@ extern long int sdiohal_log_level;
 #define SDIOHAL_RX_INBAND_IRQ	1
 #define SDIOHAL_RX_POLLING	2
 
-#ifdef CONFIG_UWE5623
-#define SDIO_RESET_ENABLE 0x40930040
-#endif
 
 /* channel numbers */
 #define SDIO_CHN_TX_NUM 12
@@ -108,23 +103,10 @@ extern long int sdiohal_log_level;
 /* mbuf max size */
 #define MAX_MBUF_SIZE (2 << 10)
 
-#ifdef CONFIG_SDIO_BLKSIZE_512
-/* cp blk size */
-#define SDIOHAL_BLK_SIZE 512
-/* each pac data max size,cp align size */
-#define MAX_PAC_SIZE (SDIOHAL_BLK_SIZE * 4)
-#elif defined(CONFIG_WCN_PARSE_DTS)
-/* cp blk size */
-#define SDIOHAL_BLK_SIZE (sprdwcn_bus_get_blk_size())
-/* each pac data max size,cp align size */
-#define MAX_PAC_SIZE ((SDIOHAL_BLK_SIZE == 512) ? \
-	(SDIOHAL_BLK_SIZE * 4) : (SDIOHAL_BLK_SIZE * 2))
-#else
 /* cp blk size */
 #define SDIOHAL_BLK_SIZE 840
 /* each pac data max size,cp align size */
 #define MAX_PAC_SIZE (SDIOHAL_BLK_SIZE * 2)
-#endif
 
 /* pub header size */
 #define SDIO_PUB_HEADER_SIZE (4)
@@ -188,16 +170,8 @@ extern long int sdiohal_log_level;
 #define SDIOHAL_FBR_PUBINT_RAW4	0x1e8
 
 #define SDIOHAL_ALIGN_4BYTE(a)  (((a)+3)&(~3))
-#ifdef CONFIG_SDIO_BLKSIZE_512
-#define SDIOHAL_ALIGN_BLK(a)  (((a)+511)&(~511))
-#elif defined(CONFIG_WCN_PARSE_DTS)
-#define SDIOHAL_ALIGN_BLK(a) ((SDIOHAL_BLK_SIZE == 512) ? \
-	(((a)+511)&(~511)) : (((a)%SDIOHAL_BLK_SIZE) ? \
-	(((a)/SDIOHAL_BLK_SIZE + 1)*SDIOHAL_BLK_SIZE) : (a)))
-#else
 #define SDIOHAL_ALIGN_BLK(a) (((a)%SDIOHAL_BLK_SIZE) ? \
 	(((a)/SDIOHAL_BLK_SIZE + 1)*SDIOHAL_BLK_SIZE) : (a))
-#endif
 
 #define WCN_128BIT_CTL_BASE 0x1a0
 #define WCN_128BIT_STAT_BASE 0x140
@@ -305,10 +279,8 @@ struct sdiohal_data_t {
 	struct wakeup_source *rx_ws;
 	atomic_t tx_wake_flag;
 	atomic_t rx_wake_flag;
-#ifdef CONFIG_WCN_SLP
 	atomic_t tx_wake_cp_count[SUBSYS_MAX];
 	atomic_t rx_wake_cp_count[SUBSYS_MAX];
-#endif
 	struct mutex xmit_lock;
 	struct mutex xmit_sdma;
 	spinlock_t tx_spinlock;
@@ -420,17 +392,10 @@ void sdiohal_callback_lock(struct mutex *mutex);
 void sdiohal_callback_unlock(struct mutex *mutex);
 
 /* for sleep */
-#ifdef CONFIG_WCN_SLP
 void sdiohal_cp_tx_sleep(enum slp_subsys subsys);
 void sdiohal_cp_tx_wakeup(enum slp_subsys subsys);
 void sdiohal_cp_rx_sleep(enum slp_subsys subsys);
 void sdiohal_cp_rx_wakeup(enum slp_subsys subsys);
-#else
-#define sdiohal_cp_tx_sleep(args...) do {} while (0)
-#define sdiohal_cp_tx_wakeup(args...) do {} while (0)
-#define sdiohal_cp_rx_sleep(args...) do {} while (0)
-#define sdiohal_cp_rx_wakeup(args...) do {} while (0)
-#endif
 
 void sdiohal_resume_check(void);
 void sdiohal_resume_wait(void);
@@ -527,10 +492,4 @@ int sdiohal_scan_card(void);
 void sdiohal_remove_card(void);
 int sdiohal_hw_reset_card(void);
 
-#ifdef SDIO_RESET_DEBUG
-/* Some custome platform not export sdio_reset_comm symbol. */
-extern int sdio_reset_comm(struct mmc_card *card);
-int sdiohal_disable_apb_reset(void);
-void sdiohal_reset(bool full_reset);
-#endif
 #endif

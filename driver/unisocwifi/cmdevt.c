@@ -23,20 +23,13 @@
 #include "intf_ops.h"
 #include "vendor.h"
 #include "work.h"
-#ifdef NAN_SUPPORT
 #include "nan.h"
-#endif /* NAN_SUPPORT */
 #include "tx_msg.h"
 #include "rx_msg.h"
 #include "wl_intf.h"
-#ifdef DFS_MASTER
-#include "11h.h"
-#endif
 #include "rf_marlin3.h"
 #include <linux/kthread.h>
-#ifdef WMMAC_WFA_CERTIFICATION
 #include "qos.h"
-#endif
 #include <linux/completion.h>
 
 struct sprdwl_cmd {
@@ -140,10 +133,6 @@ static const char *cmd2str(u8 cmd)
 	C2S(WIFI_CMD_GET_PROTECT_MODE)
 	C2S(WIFI_CMD_DOWNLOAD_INI)
 	C2S(WIFI_CMD_PACKET_OFFLOAD)
-#ifdef DFS_MASTER
-	C2S(WIFI_CMD_RADAR_DETECT)
-	C2S(WIFI_CMD_RESET_BEACON)
-#endif
 	C2S(WIFI_CMD_VOWIFI_DATA_PROTECT)
 	C2S(WIFI_CMD_SET_TLV)
 	C2S(WIFI_CMD_SET_WOWLAN)
@@ -253,21 +242,14 @@ int sprdwl_cmd_init(void)
 	struct sprdwl_cmd *cmd = &g_sprdwl_cmd;
 	/* memset(cmd, 0, sizeof(*cmd)); */
 	cmd->data = NULL;
-#ifdef CONFIG_WIFI_RK_PM_PRIVATE_API
-	cmd->wake_lock = wakeup_source_register(sprdwl_dev,
-						"Wi-Fi_cmd_wakelock");
-#else
 	cmd->wake_lock = wakeup_source_register(NULL,"Wi-Fi_cmd_wakelock");
-#endif
 	if (!cmd->wake_lock) {
 		wl_err("%s wakeup source register error.\n", __func__);
 		return -EINVAL;
 	}
 
-#ifdef CP2_RESET_SUPPORT
 	if (atomic_read(&cmd->refcnt) >= SPRDWL_CMD_EXIT_VAL)
 		atomic_set(&cmd->refcnt, 0);
-#endif
 
 	spin_lock_init(&cmd->lock);
 	mutex_init(&cmd->cmd_lock);
@@ -331,9 +313,7 @@ void sprdwl_cmd_deinit(void)
 	mutex_destroy(&cmd->cmd_lock);
 	if (cmd->wake_lock)
 		wakeup_source_unregister(cmd->wake_lock);
-#ifdef CP2_RESET_SUPPORT
 	cmd->init_ok = 0;
-#endif
 }
 
 extern struct sprdwl_intf_ops g_intf_ops;
@@ -341,10 +321,8 @@ static int sprdwl_cmd_lock(struct sprdwl_cmd *cmd)
 {
 	struct sprdwl_intf *intf = (struct sprdwl_intf *)g_intf_ops.intf;
 
-#ifdef CP2_RESET_SUPPORT
 	if (!unlikely(cmd->init_ok))
 		return -1;
-#endif
 
 	if (atomic_inc_return(&cmd->refcnt) >= SPRDWL_CMD_EXIT_VAL) {
 		atomic_dec(&cmd->refcnt);
@@ -357,13 +335,6 @@ static int sprdwl_cmd_lock(struct sprdwl_cmd *cmd)
 	if (intf->priv->is_suspending == 0)
 		__pm_stay_awake(cmd->wake_lock);
 
-#ifdef UNISOC_WIFI_PS
-	if (SPRDWL_PS_SUSPENDED == intf->suspend_mode) {
-		reinit_completion(&intf->suspend_completed);
-		wait_for_completion(&intf->suspend_completed);
-		wl_info("wait for completion\n");
-	}
-#endif
 
 	wl_debug("cmd->refcnt=%x\n", atomic_read(&cmd->refcnt));
 
@@ -374,10 +345,8 @@ static void sprdwl_cmd_unlock(struct sprdwl_cmd *cmd)
 {
 	struct sprdwl_intf *intf = (struct sprdwl_intf *)g_intf_ops.intf;
 
-#ifdef CP2_RESET_SUPPORT
 	if (!unlikely(cmd->init_ok))
 		return;
-#endif
 
 	mutex_unlock(&cmd->cmd_lock);
 	atomic_dec(&cmd->refcnt);
@@ -403,7 +372,6 @@ struct sprdwl_msg_buf *__sprdwl_cmd_getbuf(struct sprdwl_priv *priv,
 	if (intf->cp_asserted == 1)
 		return NULL;
 
-#ifdef CP2_RESET_SUPPORT
 	if ((g_sprdwl_priv->sync.scan_not_allowed == true) &&
 		(g_sprdwl_priv->sync.cmd_not_allowed == false)) {
 		if ((cmd_id != WIFI_CMD_SYNC_VERSION) &&
@@ -414,7 +382,6 @@ struct sprdwl_msg_buf *__sprdwl_cmd_getbuf(struct sprdwl_priv *priv,
 			   return NULL;
 		}
 	}
-#endif
 
 	if (cmd_id >= WIFI_CMD_OPEN) {
 		vif = ctx_id_to_vif(priv, ctx_id);
@@ -589,14 +556,12 @@ int sprdwl_cmd_send_recv(struct sprdwl_priv *priv,
 
 	ret = sprdwl_timeout_recv_rsp(priv, timeout);
 
-#ifdef CP2_RESET_SUPPORT
 	if (true == priv->sync.cmd_not_allowed) {
 		if (unlikely(cmd->init_ok))
 			sprdwl_cmd_unlock(cmd);
 
 		return 0;
 	}
-#endif
 
 	if (ret != -1) {
 		if (rbuf && rlen && *rlen) {
@@ -826,16 +791,10 @@ int sprdwl_get_fw_info(struct sprdwl_priv *priv)
 	unsigned int len_count = 0;
 	bool b_tlv_data_chk = true;
 	u16 tlv_len = sizeof(struct ap_version_tlv_elmt);
-#ifdef WL_CONFIG_DEBUG
-	u8 ap_version = NOTIFY_AP_VERSION_USER_DEBUG;
-#else
 	u8 ap_version = NOTIFY_AP_VERSION_USER;
-#endif
 
-#ifdef OTT_UWE
 #define OTT_UWE_OFFSET_ENABLE 1
 	tlv_len += 1;
-#endif
 
 	memset(r_buf, 0, r_len);
 	msg = sprdwl_cmd_getbuf(priv, tlv_len, SPRDWL_MODE_NONE,
@@ -866,15 +825,12 @@ int sprdwl_get_fw_info(struct sprdwl_priv *priv)
 	sprdwl_set_tlv_elmt((u8 *)msg->data, NOTIFY_AP_VERSION,
 				sizeof(ap_version), &ap_version);
 
-#ifdef OTT_UWE
 	tlv = (struct sprdwl_tlv_data *)msg->data;
 	tlv->type = OTT_UWE_OFFSET_ENABLE;
 	tlv->len = 1;
 	*((char *)tlv->data) = 1;
-#endif
 	ret = sprdwl_cmd_send_recv(priv, msg, CMD_WAIT_TIMEOUT, r_buf, &r_len);
 	if (!ret && r_len) {
-#if defined COMPAT_SAMPILE_CODE
 		switch (compat_ver) {
 		case VERSION_1:
 			/*add data struct modification in here!*/
@@ -888,7 +844,6 @@ int sprdwl_get_fw_info(struct sprdwl_priv *priv)
 		default:
 			break;
 		}
-#endif
 		/* Version 1 Section */
 		p = (struct sprdwl_cmd_fw_info *)r_buf;
 		priv->chip_model = p->chip_model;
@@ -996,15 +951,12 @@ int sprdwl_set_regdom(struct sprdwl_priv *priv, u8 *regdom, u32 len)
 {
 	struct sprdwl_msg_buf *msg;
 	struct sprdwl_ieee80211_regdomain *p;
-#ifdef COMPAT_SAMPILE_CODE
 	u8 compat_ver = 0;
-#endif
 
 	msg = sprdwl_cmd_getbuf(priv, len, SPRDWL_MODE_NONE, SPRDWL_HEAD_RSP,
 				WIFI_CMD_SET_REGDOM);
 	if (!msg)
 		return -ENOMEM;
-#ifdef COMPAT_SAMPILE_CODE
 	compat_ver = need_compat_operation(priv, WIFI_CMD_SET_REGDOM);
 	if (compat_ver) {
 		switch (compat_ver) {
@@ -1024,7 +976,6 @@ int sprdwl_set_regdom(struct sprdwl_priv *priv, u8 *regdom, u32 len)
 			break;
 		}
 	}
-#endif
 	p = (struct sprdwl_ieee80211_regdomain *)msg->data;
 	memcpy(p, regdom, len);
 
@@ -1220,22 +1171,6 @@ int sprdwl_set_ie(struct sprdwl_priv *priv, u8 vif_ctx_id, u8 type,
 	return sprdwl_cmd_send_recv(priv, msg, CMD_WAIT_TIMEOUT, NULL, NULL);
 }
 
-#ifdef DFS_MASTER
-int sprdwl_reset_beacon(struct sprdwl_priv *priv,
-		     u8 vif_ctx_id, const u8 *beacon, u16 len)
-{
-	struct sprdwl_msg_buf *msg;
-
-	msg = sprdwl_cmd_getbuf(priv, len, vif_ctx_id, SPRDWL_HEAD_RSP,
-				WIFI_CMD_RESET_BEACON);
-	if (!msg)
-		return -ENOMEM;
-
-	memcpy(msg->data, beacon, len);
-
-	return sprdwl_cmd_send_recv(priv, msg, CMD_WAIT_TIMEOUT, NULL, NULL);
-}
-#endif
 
 int sprdwl_start_ap(struct sprdwl_priv *priv,
 		     u8 vif_ctx_id, u8 *beacon, u16 len)
@@ -1714,9 +1649,7 @@ int sprdwl_add_tx_ts(struct sprdwl_priv *priv, u8 vif_ctx_id, u8 tsid,
 {
 	struct sprdwl_msg_buf *msg;
 	struct sprdwl_cmd_tx_ts *p;
-#ifdef WMMAC_WFA_CERTIFICATION
 	edca_ac_t ac;
-#endif
 
 	msg = sprdwl_cmd_getbuf(priv, sizeof(*p), vif_ctx_id, 1,
 				WIFI_CMD_ADD_TX_TS);
@@ -1731,11 +1664,9 @@ int sprdwl_add_tx_ts(struct sprdwl_priv *priv, u8 vif_ctx_id, u8 tsid,
 	p->user_prio = user_prio;
 	p->admitted_time = cpu_to_le16(admitted_time);
 
-#ifdef WMMAC_WFA_CERTIFICATION
 	ac = map_priority_to_edca_ac(p->user_prio);
 	update_wmmac_ts_info(p->tsid, p->user_prio, ac, true, p->admitted_time);
 	update_admitted_time(priv, p->tsid, p->admitted_time, true);
-#endif
 	return sprdwl_cmd_send_recv(priv, msg, CMD_WAIT_TIMEOUT, NULL, NULL);
 }
 
@@ -1756,10 +1687,8 @@ int sprdwl_del_tx_ts(struct sprdwl_priv *priv, u8 vif_ctx_id, u8 tsid,
 	p->tsid = tsid;
 	ether_addr_copy(p->peer, peer);
 
-#ifdef WMMAC_WFA_CERTIFICATION
 	update_admitted_time(priv, p->tsid, p->admitted_time, false);
 	remove_wmmac_ts_info(p->tsid);
-#endif
 	return sprdwl_cmd_send_recv(priv, msg, CMD_WAIT_TIMEOUT, NULL, NULL);
 }
 
@@ -2282,23 +2211,7 @@ void sprdwl_send_assert_cmd(struct sprdwl_vif *vif, u8 cmd_id, u8 reason)
 */
 int wlan_set_assert(struct sprdwl_priv *priv, u8 vif_ctx_id, u8 cmd_id, u8 reason)
 {
-#ifndef ATCMD_ASSERT
-	struct sprdwl_msg_buf *msg;
-	struct sprdwl_cmd_set_assert *p;
-
-	return 0;
-	msg = sprdwl_cmd_getbuf(priv, sizeof(*p), vif_ctx_id,
-			SPRDWL_HEAD_RSP, WIFI_CMD_ERR);
-	if (!msg)
-		return -ENOMEM;
-	p = (struct sprdwl_cmd_set_assert *)msg->data;
-	p->reason = reason;
-
-	return sprdwl_cmd_send_recv(priv, msg,
-			CMD_WAIT_TIMEOUT, NULL, NULL);
-#else
 	return sprdwl_atcmd_assert(priv, vif_ctx_id, cmd_id, reason);
-#endif
 }
 
 int sprdwl_send_data2cmd(struct sprdwl_priv *priv, u8 vif_ctx_id,
@@ -2560,11 +2473,7 @@ unsigned short sprdwl_rx_rsp_process(struct sprdwl_priv *priv, u8 *msg)
 
 	/* 2048 use mac */
 	/*TODO here ctx_id range*/
-#ifndef CONFIG_P2P_INTF
 	if (hdr->common.ctx_id > STAP_MODE_P2P_DEVICE ||
-#else
-	if (hdr->common.ctx_id >= STAP_MODE_COEXI_NUM ||
-#endif
 		hdr->cmd_id > WIFI_CMD_MAX ||
 	    plen < sizeof(*hdr) ||
 	    plen > 2048) {
@@ -2677,7 +2586,6 @@ static void sprdwl_event_connect(struct sprdwl_vif *vif, u8 *data, u16 len)
 	u8 status_code = 0;
 	size_t left = len;
 	struct sprdwl_connect_info conn_info;
-#ifdef COMPAT_SAMPILE_CODE
 	u8 compat_ver = 0;
 	struct sprdwl_priv *priv = vif->priv;
 
@@ -2697,7 +2605,6 @@ static void sprdwl_event_connect(struct sprdwl_vif *vif, u8 *data, u16 len)
 			break;
 		}
 	}
-#endif
 
 	/*init data struct*/
 	memset(&conn_info, 0, sizeof(conn_info));
@@ -2793,18 +2700,6 @@ void sprdwl_event_disconnect(struct sprdwl_vif *vif, u8 *data, u16 len)
 		return;
 	}
 	reason_code = get_unaligned_le16(data);
-#ifdef SYNC_DISCONNECT
-	/*Report disconnection on version > 4.9.60, even though disconnect
-	 is from wpas, otherwise it returns -EALREADY on next connect.*/
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 9, 60)
-	if (atomic_read(&vif->sync_disconnect_event)) {
-		vif->disconnect_event_code = reason_code;
-		atomic_set(&vif->sync_disconnect_event, 0);
-		wake_up(&vif->disconnect_wq);
-		wl_err("%s reason code = %d\n", __func__, reason_code);
-	} else
-#endif
-#endif
 	sprdwl_report_disconnection(vif, reason_code);
 }
 
@@ -3374,9 +3269,6 @@ static const char *evt2str(u8 evt)
 	E2S(WIFI_EVENT_BA)
 	E2S(WIFI_EVENT_RSSI_MONITOR)
 	E2S(WIFI_EVENT_GSCAN_FRAME)
-#ifdef DFS_MASTER
-	E2S(WIFI_EVENT_RADAR_DETECTED)
-#endif
 	E2S(WIFI_EVENT_STA_LUT_INDEX)
 	E2S(WIFI_EVENT_SUSPEND_RESUME)
 	E2S(WIFI_EVENT_NAN)
@@ -3405,11 +3297,7 @@ unsigned short sprdwl_rx_event_process(struct sprdwl_priv *priv, u8 *msg)
 
 	ctx_id = hdr->common.ctx_id;
 	/*TODO ctx_id range*/
-#ifndef CONFIG_P2P_INTF
 	if (ctx_id > STAP_MODE_P2P_DEVICE) {
-#else
-	if (ctx_id >= STAP_MODE_COEXI_NUM) {
-#endif
 		wl_info("%s invalid ctx_id: %d\n", __func__, ctx_id);
 		return 0;
 	}
@@ -3500,27 +3388,18 @@ unsigned short sprdwl_rx_event_process(struct sprdwl_priv *priv, u8 *msg)
 	case WIFI_EVENT_SUSPEND_RESUME:
 		sprdwl_event_suspend_resume(vif, data, len);
 		break;
-#ifdef NAN_SUPPORT
 	case WIFI_EVENT_NAN:
 		sprdwl_event_nan(vif, data, len);
 		break;
-#endif /* NAN_SUPPORT */
 	case WIFI_EVENT_STA_LUT_INDEX:
 		sprdwl_event_sta_lut(vif, data, len);
 		break;
 	case WIFI_EVENT_BA:
 		sprdwl_event_ba_mgmt(vif, data, len);
 		break;
-#ifdef DFS_MASTER
-	case WIFI_EVENT_RADAR_DETECTED:
-		sprdwl_11h_handle_radar_detected(vif, data, len);
-		break;
-#endif
-#ifdef RTT_SUPPORT
 	case WIFI_EVENT_RTT:
 		sprdwl_event_ftm(vif, data, len);
 		break;
-#endif /* RTT_SUPPORT */
 	case WIFI_EVENT_HANG_RECOVERY:
 		sprdwl_event_hang_recovery(vif, data, len);
 		break;
@@ -3611,20 +3490,6 @@ int sprdwl_set_wowlan(struct sprdwl_priv *priv, int subcmd, void *pad, int pad_l
 	return sprdwl_cmd_send_recv(priv, msg, CMD_WAIT_TIMEOUT, NULL, NULL);
 }
 
-#ifdef SYNC_DISCONNECT
-int sprdwl_sync_disconnect_event(struct sprdwl_vif *vif, unsigned int timeout)
-{
-	int ret;
-
-	sprdwl_cmd_lock(&g_sprdwl_cmd);
-	vif->disconnect_event_code = 0;
-	ret = wait_event_timeout(vif->disconnect_wq,
-				 atomic_read(&vif->sync_disconnect_event) == 0, timeout);
-	sprdwl_cmd_unlock(&g_sprdwl_cmd);
-
-	return ret;
-}
-#endif
 
 int sprdwl_set_packet_offload(struct sprdwl_priv *priv, u8 vif_ctx_id,
 			      u32 req, u8 enable, u32 interval,

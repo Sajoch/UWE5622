@@ -176,9 +176,6 @@ struct sprdwl_msg_buf {
 	struct peer_list *data_list;
 	struct sprdwl_xmit_msg_list *xmit_msg_list;
 	unsigned char msg_type;
-#if defined(MORE_DEBUG)
-	unsigned long tx_start_time;
-#endif
 };
 
 static inline void sprdwl_fill_msg(struct sprdwl_msg_buf *msg,

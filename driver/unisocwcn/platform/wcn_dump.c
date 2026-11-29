@@ -21,15 +21,7 @@
 #include "wcn_misc.h"
 #include "wcn_glb_reg.h"
 #include "wcn_dump.h"
-#ifdef CONFIG_WCN_USB
-#include "./usb_boot.h"
-#endif
 
-#if defined CONFIG_UWE5623 || defined CONFIG_CHECK_DRIVER_BY_CHIPID
-#ifdef CONFIG_WCN_SWD
-#include "wcn_swd_dp.h"
-#endif
-#endif
 
 static int smp_calc_chsum(unsigned short *buf, unsigned int size)
 {
@@ -84,11 +76,7 @@ static int mdbg_write_smp_head(unsigned int len)
 	((struct sme_head_tag *)tmp)->type = SMP_DSP_TYPE;
 	((struct sme_head_tag *)tmp)->subtype = SMP_DSP_DUMP_TYPE;
 
-#ifdef CONFIG_WCND
-	mdbg_ring_write(mdbg_dev->ring_dev->ring, smp_buf, smp_len);
-#else
 	dumpmem_rx_callback(smp_buf, smp_len);
-#endif
 
 	kfree(smp_buf);
 
@@ -120,12 +108,7 @@ static int mdbg_dump_data(unsigned int start_addr,
 			= mdbg_ring_free_space(mdbg_dev->ring_dev->ring)
 						- 1;
 			if (temp_len > 0) {
-#ifdef CONFIG_WCND
-				mdbg_ring_write(mdbg_dev->ring_dev->ring,
-						str, temp_len);
-#else
 				dumpmem_rx_callback(str, temp_len);
-#endif
 			}
 			if (temp_len < 0) {
 				WCN_ERR("ringbuf str error\n");
@@ -143,11 +126,7 @@ static int mdbg_dump_data(unsigned int start_addr,
 			 msleep(20);
 		}
 
-#ifdef CONFIG_WCND
-		mdbg_ring_write(mdbg_dev->ring_dev->ring, str, str_len);
-#else
 		dumpmem_rx_callback(str, str_len);
-#endif
 		wake_up_log_wait();
 	}
 
@@ -164,12 +143,8 @@ static int mdbg_dump_data(unsigned int start_addr,
 		trans_size = (len - count) > DUMP_PACKET_SIZE ?
 			DUMP_PACKET_SIZE : (len - count);
 		temp_buf = buf;
-#ifdef CONFIG_WCN_USB
-		err = marlin_dump_read_usb(start_addr + count, buf, trans_size);
-#else
 		err = sprdwcn_bus_direct_read(start_addr + count, buf,
 					      trans_size);
-#endif
 		if (err < 0) {
 			WCN_ERR("%s dump memory error:%d\n", __func__, err);
 			goto out;
@@ -190,12 +165,7 @@ static int mdbg_dump_data(unsigned int start_addr,
 			wake_up_log_wait();
 
 			if (temp_len > 0) {
-#ifdef CONFIG_WCND
-				mdbg_ring_write(mdbg_dev->ring_dev->ring,
-						temp_buf, temp_len);
-#else
 				dumpmem_rx_callback(temp_buf, temp_len);
-#endif
 			}
 			if (temp_len < 0) {
 				WCN_ERR("ringbuf data error\n");
@@ -213,11 +183,7 @@ static int mdbg_dump_data(unsigned int start_addr,
 		    msleep(20);
 		}
 
-#ifdef CONFIG_WCND
-		mdbg_ring_write(mdbg_dev->ring_dev->ring, temp_buf, trans_size);
-#else
 		dumpmem_rx_callback(temp_buf, trans_size);
-#endif
 		count += trans_size;
 		wake_up_log_wait();
 	}
@@ -270,11 +236,7 @@ struct wcn_dump_mem_reg {
 static __attribute__((unused))
 struct wcn_dump_mem_reg s_wcn_dump_regs_5621[] = {
 	/* IRAM + DRAM */
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	{1, 0x100000, FIRMWARE_MAX_SIZE_M3_M3E}, /*FIRMWARE_MAX_SIZE*/
-#else
 	{1, 0x100000, FIRMWARE_MAX_SIZE}, /*FIRMWARE_MAX_SIZE*/
-#endif
 	/* top */
 	{1, 0x40880000, 0x54}, /* AON_AHB */
 	{1, 0x4083C000, 0x354}, /* AON_APB */
@@ -285,43 +247,22 @@ struct wcn_dump_mem_reg s_wcn_dump_regs_5621[] = {
 	/* SDIO regs */
 	{1, 0x40140000, 0x10000}, /* SDIO regs */
 	/* WIFI regs */
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	{1, 0x400f0000, WIFI_AON_MAC_SIZE_M3_M3E}, /* WIFI_AON_MAC */
-#else
 	{1, 0x400f0000, WIFI_AON_MAC_SIZE}, /* WIFI_AON_MAC */
-#endif
 	{1, 0x400f1000, 0xD100}, /* WIFI_RTN_PD_MAC */
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	{1, 0x40300000, WIFI_RAM_SIZE_M3_M3E}, /* WIFI_352K/298K_RAM */
-	{1, 0x400a0000, WIFI_GLB_REG_SIZE_M3_M3E}, /* Wifi_glb_reg */
-#else
 	{1, 0x40300000, WIFI_RAM_SIZE}, /* WIFI_352K/298K_RAM */
 	{1, 0x400a0000, WIFI_GLB_REG_SIZE}, /* Wifi_glb_reg */
-#endif
 	{1, 0x400b0000, 0x388}, /* Wifi_phy_top_reg */
 	{1, 0x400b1000, 0x154}, /* Wifi_phy_tx11a_reg */
 	{1, 0x400b2000, 0xa8c}, /* Wifi_phy_rx11a_reg */
 	{1, 0x400b3000, 0xb0}, /* Wifi_phy_11b_reg */
 	{1, 0x400b4000, 0xa70}, /* Wifi_rfif_reg */
 	{1, 0x400b7000, 0x618}, /* Wifi_dfe_reg */
-#ifdef CONFIG_WCN_FM
-	/* FM regs */
-	{1, 0x40098000, 0xabc}, /* fm + rds */
-#endif
 	/* Bluetooth (HW DEC and BB) Buffer regs */
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	{1, 0x40240000, BT_ACC_SIZE_M3_M3E}, /* BT_ACC */
-#else
 	{1, 0x40240000, BT_ACC_SIZE}, /* BT_ACC */
-#endif
 	{1, 0x40246000, 0x738}, /* BT_JAL */
 	{1, 0x40248000, 0xA0}, /* BT_HAB */
 	{1, 0x4024A000, 0x21C},  /* BT_LEJAL */
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	{1, 0x4024F000, BT_MODEM_SIZE_M3_M3E}, /* BT_MODEM */
-#else
 	{1, 0x4024F000, BT_MODEM_SIZE}, /* BT_MODEM */
-#endif
 	{1, 0x40200000, 0x200}, /* BT_CMD_BUF */
 	{1, 0x40204000, 0x200}, /* BT_EVENT_BUF */
 	{1, 0x40208000, 0x12A4},  /* BT_LMP_TX_BUF */
@@ -337,11 +278,7 @@ struct wcn_dump_mem_reg s_wcn_dump_regs_5621[] = {
 static __attribute__((unused))
 struct wcn_dump_mem_reg s_wcn_dump_regs_5622[] = {
 	/* IRAM + DRAM */
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	{1, 0x100000, FIRMWARE_MAX_SIZE_M3L}, /*FIRMWARE_MAX_SIZE*/
-#else
 	{1, 0x100000, FIRMWARE_MAX_SIZE}, /*FIRMWARE_MAX_SIZE*/
-#endif
 	/* top */
 	{1, 0x40880000, 0x54}, /* AON_AHB */
 	{1, 0x4083C000, 0x354}, /* AON_APB */
@@ -352,43 +289,22 @@ struct wcn_dump_mem_reg s_wcn_dump_regs_5622[] = {
 	/* SDIO regs */
 	{1, 0x40140000, 0x10000}, /* SDIO regs */
 	/* WIFI regs */
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	{1, 0x400f0000, WIFI_AON_MAC_SIZE_M3L}, /* WIFI_AON_MAC */
-#else
 	{1, 0x400f0000, WIFI_AON_MAC_SIZE}, /* WIFI_AON_MAC */
-#endif
 	{1, 0x400f1000, 0xD100}, /* WIFI_RTN_PD_MAC */
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	{1, 0x40300000, WIFI_RAM_SIZE_M3L}, /* WIFI_352K/298K_RAM */
-	{1, 0x400a0000, WIFI_GLB_REG_SIZE_M3L}, /* Wifi_glb_reg */
-#else
 	{1, 0x40300000, WIFI_RAM_SIZE}, /* WIFI_352K/298K_RAM */
 	{1, 0x400a0000, WIFI_GLB_REG_SIZE}, /* Wifi_glb_reg */
-#endif
 	{1, 0x400b0000, 0x388}, /* Wifi_phy_top_reg */
 	{1, 0x400b1000, 0x154}, /* Wifi_phy_tx11a_reg */
 	{1, 0x400b2000, 0xa8c}, /* Wifi_phy_rx11a_reg */
 	{1, 0x400b3000, 0xb0}, /* Wifi_phy_11b_reg */
 	{1, 0x400b4000, 0xa70}, /* Wifi_rfif_reg */
 	{1, 0x400b7000, 0x618}, /* Wifi_dfe_reg */
-#ifdef CONFIG_WCN_FM
-	/* FM regs */
-	{1, 0x40098000, 0xabc}, /* fm + rds */
-#endif
 	/* Bluetooth (HW DEC and BB) Buffer regs */
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	{1, 0x40240000, BT_ACC_SIZE_M3L}, /* BT_ACC */
-#else
 	{1, 0x40240000, BT_ACC_SIZE}, /* BT_ACC */
-#endif
 	{1, 0x40246000, 0x738}, /* BT_JAL */
 	{1, 0x40248000, 0xA0}, /* BT_HAB */
 	{1, 0x4024A000, 0x21C},  /* BT_LEJAL */
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	{1, 0x4024F000, BT_MODEM_SIZE_M3L}, /* BT_MODEM */
-#else
 	{1, 0x4024F000, BT_MODEM_SIZE}, /* BT_MODEM */
-#endif
 	{1, 0x40200000, 0x200}, /* BT_CMD_BUF */
 	{1, 0x40204000, 0x200}, /* BT_EVENT_BUF */
 	{1, 0x40208000, 0x12A4},  /* BT_LMP_TX_BUF */
@@ -401,9 +317,6 @@ struct wcn_dump_mem_reg s_wcn_dump_regs_5622[] = {
 	{1, 0x40242000, 0x400}  /* BT_BB_RX_BUF */
 };
 
-#ifdef CONFIG_WCN_USB
-#define RAM_SECTION_NUM 4
-#endif
 static __attribute__((unused))
 struct wcn_dump_mem_reg s_wcn_dump_regs_5623[] = {
 	/* IRAM + DRAM */
@@ -420,9 +333,7 @@ struct wcn_dump_mem_reg s_wcn_dump_regs_5623[] = {
 	{1, 0x40834220, 0x138}, /* AON_CLK_RF regs */
 	{1, 0x40834000, 0x54}, /* AON_PRE_DIV_CLK regs */
 	{1, 0x40130000, 0x29C}, /* BTWF_AHB regs */
-#ifdef CONFIG_WCN_SDIO
 	{1, 0x40970000, 0x10000}, /* SDIO regs */
-#endif
 	/* WIFI regs */
 	{1, 0x400f0000, 0xFF00}, /* WIFI MAC regs */
 	{1, 0x40300000, 0x28000}, /* WIFI MAC SHARE RAM */
@@ -496,11 +407,7 @@ static int wcn_fill_dump_head_info(struct wcn_dump_mem_reg *mem_cfg, int cnt)
 	}
 	head->file_size = cpu_to_le32(len + strlen(WCN_DUMP_END_STRING));
 
-#ifdef CONFIG_WCND
-	mdbg_ring_write(mdbg_dev->ring_dev->ring, head, head_len);
-#else
 	dumpmem_rx_callback(head, head_len);
-#endif
 	wake_up_log_wait();
 	kfree(head);
 
@@ -512,11 +419,7 @@ static void mdbg_dump_str(char *str, int str_len)
 	if (!str)
 		return;
 
-#ifdef CONFIG_WCND
-	mdbg_ring_write(mdbg_dev->ring_dev->ring, str, str_len);
-#else
 	dumpmem_rx_callback(str, str_len);
-#endif
 	wake_up_log_wait();
 	WCN_INFO("dump str finish!");
 }
@@ -611,7 +514,6 @@ static int cp_dcache_clean_invalid_all(void)
 }
 
 /* select aon_apb_dap DAP(Debug Access Port) */
-#if defined CONFIG_UWE5622 || defined CONFIG_CHECK_DRIVER_BY_CHIPID
 static void dap_sel_btwf_lite(void)
 {
 	int ret;
@@ -692,7 +594,6 @@ static void apb_eb_lite(void)
 	}
 	WCN_INFO("%s 2:APB_EB:0x%x\n", __func__, reg_val);
 }
-#endif
 
 /* select aon_apb_dap DAP(Debug Access Port) */
 static void __maybe_unused dap_sel_btwf(void)
@@ -957,25 +858,8 @@ static void write_core_reg_value(unsigned int reg_index, unsigned int value)
 
 void sprdwcn_bus_armreg_write(unsigned int reg_index, unsigned int value)
 {
-#ifndef CONFIG_CHECK_DRIVER_BY_CHIPID
-#ifdef CONFIG_UWE5622
 	dap_sel_btwf_lite();
 	apb_eb_lite();
-#else
-	dap_sel_btwf();
-	apb_rst();
-	apb_eb();
-#endif
-#else /*ELOF CONFIG_CHECK_DRIVER_BY_CHIPID*/
-	if (wcn_get_chip_model() == WCN_CHIP_MARLIN3L) {
-		dap_sel_btwf_lite();
-		apb_eb_lite();
-	} else {
-		dap_sel_btwf();
-		apb_rst();
-		apb_eb();
-	}
-#endif /*EOF CONFIG_CHECK_DRIVER_BY_CHIPID*/
 
 	check_dap_is_ok();
 	hold_btwf_core();
@@ -984,15 +868,6 @@ void sprdwcn_bus_armreg_write(unsigned int reg_index, unsigned int value)
 
 	/* make sure btwf core can run */
 	release_btwf_core();
-#ifndef CONFIG_CHECK_DRIVER_BY_CHIPID
-#ifndef CONFIG_UWE5622
-	/* make sure JTAG can connect dap */
-	dap_sel_default();
-#endif
-#else /*ELOF CONFIG_CHECK_DRIVER_BY_CHIPID*/
-	if (wcn_get_chip_model() != WCN_CHIP_MARLIN3L)
-		dap_sel_default();
-#endif /*EOF CONFIG_CHECK_DRIVER_BY_CHIPID*/
 }
 
 /* Debug Core register Data Register */
@@ -1038,25 +913,8 @@ int dump_arm_reg(void)
 	}
 
 	memset(p, 0, 19*4);
-#ifndef CONFIG_CHECK_DRIVER_BY_CHIPID
-#ifdef CONFIG_UWE5622
 	dap_sel_btwf_lite();
 	apb_eb_lite();
-#else
-	dap_sel_btwf();
-	apb_rst();
-	apb_eb();
-#endif
-#else /*ELOF CONFIG_CHECK_DRIVER_BY_CHIPID*/
-	if (wcn_get_chip_model() == WCN_CHIP_MARLIN3L) {
-		dap_sel_btwf_lite();
-		apb_eb_lite();
-	} else {
-		dap_sel_btwf();
-		apb_rst();
-		apb_eb();
-	}
-#endif /*EOF CONFIG_CHECK_DRIVER_BY_CHIPID*/
 
 	check_dap_is_ok();
 	hold_btwf_core();
@@ -1071,15 +929,6 @@ int dump_arm_reg(void)
 
 	WCN_INFO("------------[ ARM END ]------------\n");
 	kfree(p);
-#ifndef CONFIG_CHECK_DRIVER_BY_CHIPID
-#ifndef CONFIG_UWE5622
-	/* make sure JTAG can connect dap */
-	dap_sel_default();
-#endif
-#else /*ELOF CONFIG_CHECK_DRIVER_BY_CHIPID*/
-	if (wcn_get_chip_model() != WCN_CHIP_MARLIN3L)
-		dap_sel_default();
-#endif /*EOF CONFIG_CHECK_DRIVER_BY_CHIPID*/
 	return 0;
 }
 
@@ -1269,55 +1118,17 @@ int mdbg_dump_mem(void)
 	mdbg_dump_mem_cnt++;
 
 	/* init dump array pointer */
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	if (wcn_get_chip_model() == WCN_CHIP_MARLIN3)
-#endif
-#if defined CONFIG_UWE5621 || defined CONFIG_CHECK_DRIVER_BY_CHIPID
-	{
-		wcn_dump_array_size = ARRAY_SIZE(s_wcn_dump_regs_5621);
-		memcpy(s_wcn_dump_regs, s_wcn_dump_regs_5621,
-		       sizeof(s_wcn_dump_regs_5621));
-	}
-#endif
 
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	if (wcn_get_chip_model() == WCN_CHIP_MARLIN3L)
-#endif
-#if defined CONFIG_UWE5622 || defined CONFIG_CHECK_DRIVER_BY_CHIPID
 	{
 		wcn_dump_array_size = ARRAY_SIZE(s_wcn_dump_regs_5622);
 		memcpy(s_wcn_dump_regs, s_wcn_dump_regs_5622,
 		       sizeof(s_wcn_dump_regs_5622));
 	}
-#endif
 
-#ifdef CONFIG_CHECK_DRIVER_BY_CHIPID
-	if (wcn_get_chip_model() == WCN_CHIP_MARLIN3E)
-#endif
-#if defined CONFIG_UWE5623 || defined CONFIG_CHECK_DRIVER_BY_CHIPID
-	{
-		wcn_dump_array_size = ARRAY_SIZE(s_wcn_dump_regs_5623);
-		memcpy(s_wcn_dump_regs, s_wcn_dump_regs_5623,
-		       sizeof(s_wcn_dump_regs_5623));
-	}
-#endif
 
 	/* DUMP ARM REG */
-#ifndef CONFIG_CHECK_DRIVER_BY_CHIPID
-#ifdef CONFIG_UWE5623
-	#ifdef CONFIG_WCN_SWD
-	swd_dump_arm_reg();
-	#endif
-#else
 	dump_arm_reg();
-#endif
 
-#else /*CONFIG_CHECK_DRIVER_BY_CHIPID*/
-	if (wcn_get_chip_model() == WCN_CHIP_MARLIN3E)
-		swd_dump_arm_reg();
-	else
-		dump_arm_reg();
-#endif
 
 	dump_dummy_read();
 	mdbg_clear_log();
@@ -1327,27 +1138,6 @@ int mdbg_dump_mem(void)
 	if (wcn_fill_dump_head_info(s_wcn_dump_regs, wcn_dump_array_size))
 		return -1;
 
-#ifndef CONFIG_CHECK_DRIVER_BY_CHIPID
-#ifdef CONFIG_UWE5623
-	#ifdef CONFIG_WCN_USB
-	if (marlin_reset_reg() < 0) {
-		WCN_INFO("%s reset marlin fail!\n", __func__);
-		goto end;
-	}
-
-	wcn_dump_cp_data(s_wcn_dump_regs, 0, RAM_SECTION_NUM - 1);
-	#else
-	wcn_dump_cp_data(s_wcn_dump_regs, 0, wcn_dump_array_size - 1);
-	#endif
-
-	goto end;
-#endif
-#else /*CONFIG_CHECK_DRIVER_BY_CHIPID*/
-	if (wcn_get_chip_model() == WCN_CHIP_MARLIN3E) {
-		wcn_dump_cp_data(s_wcn_dump_regs, 0, wcn_dump_array_size - 1);
-		goto end;
-	}
-#endif /*CONFIG_CHECK_DRIVER_BY_CHIPID*/
 
 	count = mdbg_dump_data(CP_START_ADDR, NULL, FIRMWARE_MAX_SIZE, 0);
 	if (count <= 0) {

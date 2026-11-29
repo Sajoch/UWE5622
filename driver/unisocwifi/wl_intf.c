@@ -97,54 +97,6 @@ enum sprdwl_hw_type get_hwintf_type(void)
 	return hw_type;
 }
 
-#if defined(MORE_DEBUG)
-void sprdwl_dump_stats(struct sprdwl_intf *intf)
-{
-	wl_err("++print txrx statistics++\n");
-	wl_err("tx packets: %lu, tx bytes: %lu\n",  intf->stats.tx_packets,
-	       intf->stats.tx_bytes);
-	wl_err("tx filter num: %lu\n",  intf->stats.tx_filter_num);
-	wl_err("tx errors: %lu, tx dropped: %lu\n",  intf->stats.tx_errors,
-	       intf->stats.tx_dropped);
-	wl_err("tx avg time: %lu\n",  intf->stats.tx_avg_time);
-	wl_err("tx realloc: %lu\n",  intf->stats.tx_realloc);
-	wl_err("tx arp num: %lu\n",  intf->stats.tx_arp_num);
-	wl_err("rx packets: %lu, rx bytes: %lu\n",  intf->stats.rx_packets,
-	       intf->stats.rx_bytes);
-	wl_err("rx errors: %lu, rx dropped: %lu\n",  intf->stats.rx_errors,
-	       intf->stats.rx_dropped);
-	wl_err("rx multicast: %lu, tx multicast: %lu\n",
-	       intf->stats.rx_multicast, intf->stats.tx_multicast);
-	wl_err("--print txrx statistics--\n");
-}
-
-void sprdwl_clear_stats(struct sprdwl_intf *intf)
-{
-	memset(&intf->stats, 0x0, sizeof(struct txrx_stats));
-}
-
-/*calculate packets  average sent time from received
-*from network stack to freed by HIF every STATS_COUNT packets
-*/
-void sprdwl_get_tx_avg_time(struct sprdwl_intf *intf,
-			    unsigned long tx_start_time)
-{
-	struct timespec tx_end;
-
-	getnstimeofday(&tx_end);
-	intf->stats.tx_cost_time +=
-	timespec_to_ns(&tx_end) - tx_start_time;
-	if (intf->stats.gap_num >= STATS_COUNT) {
-		intf->stats.tx_avg_time =
-		intf->stats.tx_cost_time / intf->stats.gap_num;
-		sprdwl_dump_stats(intf);
-		intf->stats.gap_num = 0;
-		intf->stats.tx_cost_time = 0;
-		wl_info("%s:%d packets avg cost time: %lu\n",
-			__func__, __LINE__, intf->stats.tx_avg_time);
-	}
-}
-#endif
 
 void set_coex_bt_on_off(u8 action)
 {
@@ -372,16 +324,11 @@ int sprdwl_intf_tx_list(struct sprdwl_intf *dev,
 	unsigned long *msg_ptr;
 	unsigned char *data_ptr;
 	struct tx_msdu_dscr *dscr;
-#if defined(MORE_DEBUG)
-	unsigned long tx_bytes = 0;
-#endif
 	int tx_count_saved = tx_count;
 	int list_num;
 
-#ifdef CP2_RESET_SUPPORT
 	if (dev->cp_asserted == 1)
 		return 0;
-#endif
 
 	wl_debug("%s:%d tx_count is %d\n", __func__, __LINE__, tx_count);
 	list_num = get_list_num(tx_list);
@@ -445,11 +392,7 @@ int sprdwl_intf_tx_list(struct sprdwl_intf *dev,
 		sprdwl_move_tcpack_msg(dev->priv, msg_pos);
 		data_ptr = (unsigned char *)(msg_pos->tran_data) -
 			dev->hif_offset;
-#ifdef OTT_UWE
 		dscr = (struct tx_msdu_dscr *)(msg_pos->tran_data + FOUR_BYTES_ALIGN_OFFSET);
-#else
-		dscr = (struct tx_msdu_dscr *)(msg_pos->tran_data);
-#endif
 		dscr->color_bit = sprdwl_fc_set_clor_bit(tx_msg, i + 1);
 /*TODO*/
 		if (sprdwl_debug_level >= L_DBG) {
@@ -461,9 +404,6 @@ int sprdwl_intf_tx_list(struct sprdwl_intf *dev,
 					(unsigned char *)(msg_pos->tran_data),
 					print_len);
 		}
-#if defined(MORE_DEBUG)
-		tx_bytes += msg_pos->skb->len;
-#endif
 		msg_ptr =
 		(unsigned long *)(data_ptr - sizeof(unsigned long *));
 		/*store msg_buf ptr to skb header room
@@ -540,9 +480,6 @@ int sprdwl_intf_tx_list(struct sprdwl_intf *dev,
 			wl_err("%s:%d Tx pcie addr buf fail\n",
 			       __func__, __LINE__);
 		} else {
-#if defined(MORE_DEBUG)
-			UPDATE_TX_PACKETS(dev, tx_count, tx_bytes);
-#endif
 			INIT_LIST_HEAD(tx_list_head);
 		}
 		return ret;
@@ -568,9 +505,6 @@ int sprdwl_intf_tx_list(struct sprdwl_intf *dev,
 		wl_err("%s:%d err Tx data fail\n", __func__, __LINE__);
 		mbufalloc -= tx_count;
 	} else {
-#if defined(MORE_DEBUG)
-		UPDATE_TX_PACKETS(dev, tx_count, tx_bytes);
-#endif
 		INIT_LIST_HEAD(tx_list_head);
 		tx_packets += tx_count;
 		wl_info("%s, %d, tx_count=%d, total=%lu, mbufalloc=%lu, mbufpop=%lu\n",
@@ -726,9 +660,6 @@ int sprdwl_intf_fill_msdu_dscr(struct sprdwl_vif *vif,
 			       __func__, __LINE__);
 			return -EPERM;
 		}
-#if defined(MORE_DEBUG)
-		dev->stats.tx_realloc++;
-#endif
 	}
 
 	dev->skb_da = skb->data;
@@ -777,125 +708,6 @@ int sprdwl_intf_fill_msdu_dscr(struct sprdwl_vif *vif,
 	return 0;
 }
 
-#if defined FPGA_LOOPBACK_TEST
-unsigned char tx_ipv4_udp[] = {
-0x02, 0x04, 0x00, 0x01, 0x00, 0x06, 0x40, 0x45,
-0xda, 0xf0, 0xff, 0x7e, 0x08, 0x00, 0x45, 0x00,
-0x00, 0xe4, 0xc8, 0xc0, 0x40, 0x00, 0x40, 0x11,
-0x8d, 0xb2, 0xc0, 0xa8, 0x31, 0x01, 0xc0, 0xa8,
-0x31, 0x44, 0x67, 0x62, 0x3c, 0xbe, 0x00, 0xd0,
-0xa0, 0x26, 0x80, 0x21, 0x81, 0x4b, 0x03, 0x68,
-0x2b, 0x37, 0xde, 0xad, 0xbe, 0xef, 0x47, 0x10,
-0x11, 0x35, 0xb1, 0x00, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-0xff, 0xff, 0xff, 0xff, 0xff, 0x80, 0x00, 0x00,
-0x00, 0x00, 0xAA, 0xBB};
-
-unsigned char tx_arp[] = {
-0x02, 0x00, 0x00, 0x01, 0x00, 0x06, 0x74, 0x27,
-0xea, 0xc8, 0x3e, 0x69, 0x08, 0x06, 0x00, 0x01,
-0x08, 0x00, 0x06, 0x04, 0x00, 0x01, 0x74, 0x27,
-0xea, 0xc8, 0x3e, 0x69, 0xc0, 0xa8, 0x01, 0x14,
-0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc0, 0xa8,
-0x01, 0x6e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-0x00, 0x00, 0x00, 0x00, 0xaa, 0xbb};
-
-int sprdwl_intf_tx_data_fpga_test(struct sprdwl_intf *intf,
-				  unsigned char *data, int len)
-{
-	struct sprdwl_msg_buf *msg;
-	struct sk_buff *skb;
-	int ret;
-
-	wl_debug("%s: #%d start\n", __func__,  intf->loopback_n);
-	msg = sprdwl_get_msg_buf(intf, SPRDWL_TYPE_DATA,
-				 SPRDWL_MODE_STATION, 1);
-	if (!msg) {
-		wl_err("%s:%d get msg buf failed\n", __func__, __LINE__);
-		return -1;
-	}
-	if (data == NULL) {
-		skb = dev_alloc_skb(244 + NET_IP_ALIGN);
-		skb_reserve(skb, NET_IP_ALIGN);
-		memcpy(skb->data, tx_ipv4_udp, 244);
-		skb_put(skb, 244);
-	} else {
-		skb = dev_alloc_skb(len + NET_IP_ALIGN);
-		skb_reserve(skb, NET_IP_ALIGN);
-		memcpy(skb->data, data, len);
-		skb_put(skb, len);
-	}
-	ret = sprdwl_send_data_fpga_test(intf->priv,
-					 msg, skb, SPRDWL_TYPE_DATA, 0);
-	wl_debug("%s:%d loopback_n#%d end ret=%d\n", __func__, __LINE__,
-		 intf->loopback_n, ret);
-	intf->loopback_n++;
-	return ret;
-}
-
-int sprdwl_intf_fill_msdu_dscr_test(struct sprdwl_priv *priv,
-				    struct sk_buff *skb,
-				    u8 type,
-				    u8 offset)
-{
-	struct tx_msdu_dscr *dscr;
-	struct sprdwl_intf *dev;
-	u8 lut_index;
-	struct sk_buff *temp_skb;
-#define DSCR_LEN	11
-#define MSG_PTR_LEN 8
-
-	if (skb_headroom(skb) < (DSCR_LEN + intf->hif_offset + MSG_PTR_LEN)) {
-		temp_skb = skb;
-
-		skb = skb_realloc_headroom(skb, (DSCR_LEN + intf->hif_offset +
-						 MSG_PTR_LEN));
-		kfree_skb(temp_skb);
-		if (skb == NULL) {
-			wl_err("%s:%d failed to realloc skbuff: NULL\n",
-			       __func__, __LINE__);
-			return 0;
-		}
-	}
-	dev = (struct sprdwl_intf *)(priv->hw_priv);
-	dev->skb_da = skb->data;
-	lut_index = sprdwl_find_index_using_addr(dev);
-	skb_push(skb, sizeof(struct tx_msdu_dscr) + offset);
-	dscr = (struct tx_msdu_dscr *)(skb->data);
-	dscr->common.type = type;
-	dscr->pkt_len = cpu_to_le16(skb->len - (DSCR_LEN));
-	dscr->offset = DSCR_LEN;
-	dscr->tx_ctrl.checksum_offload = 1;
-	dscr->tx_ctrl.checksum_type =
-		ip_hdr(skb)->protocol == IPPROTO_TCP ? 1 : 0;
-	dscr->tx_ctrl.sw_rate = (type == SPRDWL_TYPE_DATA ? 0 : 1);
-	dscr->tx_ctrl.wds = 0;
-	dscr->sta_lut_index = lut_index;
-	dscr->tcp_udp_header_offset = 34;
-	return 1;
-}
-#endif
 
 static int sprdwl_rx_fill_mbuf(struct mbuf_t *head, struct mbuf_t *tail, int num, int len)
 {
@@ -1039,36 +851,6 @@ static int intf_rx_handle(int chn, struct mbuf_t *head,
 	return 0;
 }
 
-#ifdef RX_NAPI
-static int intf_napi_rx_handle(int chn, struct mbuf_t *head,
-					struct mbuf_t *tail, int num)
-{
-	struct sprdwl_intf *intf = get_intf();
-	struct sprdwl_rx_if *rx_if = (struct sprdwl_rx_if *)intf->sprdwl_rx;
-	struct sprdwl_msg_buf *msg = NULL;
-
-	wl_info("%s: channel:%d head:%p tail:%p num:%d\n",
-		__func__, chn, head, tail, num);
-
-	/* FIXME: Should we use replace msg? */
-	msg = sprdwl_alloc_msg_buf(&rx_if->rx_data_list);
-	if (!msg) {
-		wl_err("%s: no msgbuf\n", __func__);
-		sprdwcn_bus_push_list(chn, head, tail, num);
-		return 0;
-	}
-
-	sprdwl_fill_msg(msg, NULL, (void *)head, num);
-	msg->fifo_id = chn;
-	msg->buffer_type = SPRDWL_DEFRAG_MEM;
-	msg->data = (void *)tail;
-
-	sprdwl_queue_msg_buf(msg, &rx_if->rx_data_list);
-	napi_schedule(&rx_if->napi_rx);
-
-	return 0;
-}
-#endif
 
 void sprdwl_handle_pop_list(void *data)
 {
@@ -1112,9 +894,6 @@ void sprdwl_handle_pop_list(void *data)
 static int sprdwl_tx_data_pop_list(int channel, struct mbuf_t *head, struct mbuf_t *tail, int num)
 {
 	struct mbuf_t *mbuf_pos = NULL;
-#if defined(MORE_DEBUG)
-	struct sprdwl_msg_buf *msg_head;
-#endif
 	struct sprdwl_intf *intf = get_intf();
 
 	wl_debug("%s channel: %d, head: %p, tail: %p num: %d\n",
@@ -1136,11 +915,6 @@ static int sprdwl_tx_data_pop_list(int channel, struct mbuf_t *head, struct mbuf
 		wl_info("%s:%d free : %d msg buf\n", __func__, __LINE__, num);
 		return 0;
 	}
-#if defined(MORE_DEBUG)
-	msg_head = GET_MSG_BUF(head);
-	/*show packet average sent time, unit: ns*/
-	sprdwl_get_tx_avg_time(intf, msg_head->tx_start_time);
-#endif
 
 	sprdwl_add_topop_list(channel, head, tail, num);
 	wl_debug("%s:%d free : %d msg buf\n", __func__, __LINE__, num);
@@ -1161,9 +935,6 @@ int sprdwl_tx_free_pcie_data(struct sprdwl_intf *dev, unsigned char *data,
 	struct txc_addr_buff *txc_addr;
 	unsigned char (*pos)[5];
 	struct sprdwl_msg_buf *msg_buf, *pos_buf, *temp_buf;
-#if defined(MORE_DEBUG)
-	unsigned long tx_start_time = 0;
-#endif
 
 	txc_addr = (struct txc_addr_buff *)data;
 	data_num = txc_addr->number;
@@ -1175,16 +946,9 @@ int sprdwl_tx_free_pcie_data(struct sprdwl_intf *dev, unsigned char *data,
 				SPRDWL_MAX_DATA_TXLEN, DMA_TO_DEVICE, true);
 		msg_buf = (struct sprdwl_msg_buf *)
 		(data_addr_ptr - (sizeof(unsigned long *) + dev->hif_offset));
-#if defined(MORE_DEBUG)
-		if (i == 0)
-			tx_start_time = msg_buf->tx_start_time;
-#endif
 		dev_kfree_skb(msg_buf->skb);
 		sprdwl_dequeue_data_buf(msg_buf);
 	}
-#if defined(MORE_DEBUG)
-	sprdwl_get_tx_avg_time(dev, tx_start_time);
-#endif
 	tx_msg = (struct sprdwl_tx_msg *)dev->sprdwl_tx;
 	free_list = &tx_msg->xmit_msg_list.to_free_list;
 	/*if cp fail to sent txc event, data will be freed timeout*/
@@ -1319,25 +1083,14 @@ static int sprdwl_suspend_resume_handle(int chn, int mode)
 					0);
 		if (ret == 0) {
 			intf->suspend_mode = SPRDWL_PS_SUSPENDED;
-#ifdef UNISOC_WIFI_PS
-			sprdwcn_bus_allow_sleep(WIFI);
-			wl_info("sprdwcn bus allow sleep\n");
-#endif
 		}
 		else
 			intf->suspend_mode = SPRDWL_PS_RESUMED;
 		sprdwl_put_vif(vif);
 		return ret;
 	} else if (mode == 1) {
-#ifdef UNISOC_WIFI_PS
-		sprdwcn_bus_sleep_wakeup(WIFI);
-		wl_info("sprdwcn bus wake up\n");
-#endif
 		intf->suspend_mode = SPRDWL_PS_RESUMING;
 		priv->wakeup_tracer.resume_flag = 1;
-#ifdef UNISOC_WIFI_PS
-		complete(&intf->suspend_completed);
-#endif
 		getnstimeofday(&time);
 		intf->sleep_time = timespec_to_ns(&time) - intf->sleep_time;
 		ret = sprdwl_power_save(priv,
@@ -1376,15 +1129,9 @@ struct mchn_ops_t sdio_hif_ops[] = {
 	INIT_INTF(SDIO_RX_PKT_LOG_PORT, 0, 0, 0,
 		  SPRDWL_MAX_DATA_RXLEN, 1, 0, 0, 0,
 		  intf_rx_handle, NULL, NULL, NULL),
-#ifdef RX_NAPI
-	INIT_INTF(SDIO_RX_DATA_PORT, 0, 0, 0,
-		  SPRDWL_MAX_DATA_RXLEN, 1, 0, 0, 0,
-		  intf_napi_rx_handle, NULL, NULL, NULL),
-#else
 	INIT_INTF(SDIO_RX_DATA_PORT, 0, 0, 0,
 		  SPRDWL_MAX_DATA_RXLEN, 1, 0, 0, 0,
 		  intf_rx_handle, NULL, NULL, NULL),
-#endif
 
 	/* TX INTF */
 	INIT_INTF(SDIO_TX_CMD_PORT, 0, 1, 0,
@@ -1423,15 +1170,9 @@ struct mchn_ops_t usb_hif_ops[] = {
 	INIT_INTF(USB_RX_PKT_LOG_PORT, 3, 0, 0,
 		  SPRDWL_MAX_DATA_RXLEN, 50, 0, 0, 0,
 		  intf_rx_handle, NULL, NULL, NULL),
-#ifndef RX_NAPI
 	INIT_INTF(USB_RX_DATA_PORT, 3, 0, 0,
 		  SPRDWL_MAX_DATA_RXLEN, 1000, 0, 0, 0,
 		  intf_rx_handle, NULL, NULL, NULL),
-#else
-	INIT_INTF(USB_RX_DATA_PORT, 3, 0, 0,
-		  SPRDWL_MAX_DATA_RXLEN, 300, 0, 0, 0,
-		  intf_napi_rx_handle, NULL, NULL, NULL),
-#endif
 
 	/* TX INTF */
 	INIT_INTF(USB_TX_CMD_PORT, 3, 1, 0,
@@ -1712,9 +1453,6 @@ int sprdwl_intf_init(struct sprdwl_priv *priv, struct sprdwl_intf *intf)
 		intf->priv = priv;
 		intf->fw_awake = 1;
 		intf->fw_power_down = 0;
-#ifdef UNISOC_WIFI_PS
-		init_completion(&intf->suspend_completed);
-#endif
 	} else {
 err:
 		wl_err("%s: unregister %d ops\n",

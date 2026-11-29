@@ -28,7 +28,6 @@
 #include "debug.h"
 #include "tcp_ack.h"
 
-#ifdef RX_HW_CSUM
 static bool mh_ipv6_ext_hdr(unsigned char nexthdr)
 {
 	return (nexthdr == NEXTHDR_HOP) ||
@@ -129,7 +128,6 @@ inline int fill_skb_csum(struct sk_buff *skb, unsigned short csum)
 
 	return ret;
 }
-#endif
 
 void sprdwl_rx_send_cmd(struct sprdwl_intf *intf, void *data, int len,
 			unsigned char id, unsigned char ctx_id)
@@ -141,27 +139,12 @@ void sprdwl_rx_send_cmd(struct sprdwl_intf *intf, void *data, int len,
 
 void sprdwl_rx_process(struct sprdwl_rx_if *rx_if, struct sk_buff *pskb)
 {
-#ifndef SPLIT_STACK
-	struct sprdwl_priv *priv = rx_if->intf->priv;
-	struct sk_buff *reorder_skb = NULL, *skb = NULL;
-#endif
 
 	/* TODO: Add rx mh data process */
-#ifdef SPLIT_STACK
 	reorder_data_process(&rx_if->ba_entry, pskb);
 
 	if (!work_pending(&rx_if->rx_net_work))
 		queue_work(rx_if->rx_net_workq, &rx_if->rx_net_work);
-#else
-	reorder_skb = reorder_data_process(&rx_if->ba_entry, pskb);
-
-	while (reorder_skb) {
-		SPRDWL_GET_FIRST_SKB(skb, reorder_skb);
-		skb = defrag_data_process(&rx_if->defrag_entry, skb);
-		if (skb)
-			sprdwl_rx_skb_process(priv, skb);
-	}
-#endif
 }
 
 static inline void
@@ -189,7 +172,6 @@ sprdwl_rx_mh_addr_process(struct sprdwl_rx_if *rx_if, void *data,
 	}
 }
 
-#ifdef SPLIT_STACK
 static void sprdwl_rx_net_work_queue(struct work_struct *work)
 {
 	struct sprdwl_rx_if *rx_if;
@@ -207,7 +189,6 @@ static void sprdwl_rx_net_work_queue(struct work_struct *work)
 			sprdwl_rx_skb_process(priv, skb);
 	}
 }
-#endif
 
 static void sprdwl_rx_work_queue(struct work_struct *work)
 {
@@ -224,10 +205,8 @@ static void sprdwl_rx_work_queue(struct work_struct *work)
 	intf = rx_if->intf;
 	priv = intf->priv;
 
-#ifndef RX_NAPI
 	if (!intf->exit && !sprdwl_peek_msg_buf(&rx_if->rx_list))
 		sprdwl_rx_process(rx_if, NULL);
-#endif
 
 	while ((msg = sprdwl_peek_msg_buf(&rx_if->rx_list))) {
 		if (intf->exit)
@@ -295,21 +274,10 @@ static void sprdwl_rx_work_queue(struct work_struct *work)
 
 			switch (SPRDWL_HEAD_GET_TYPE(data)) {
 			case SPRDWL_TYPE_DATA:
-#if defined FPGA_LOOPBACK_TEST
-				if (intf->loopback_n < 500) {
-					unsigned char *r_buf;
-
-					r_buf = (unsigned char *)data;
-					sprdwl_intf_tx_data_fpga_test(intf,
-								      r_buf,
-								      len);
-				}
-#else
 				if (msg->len > SPRDWL_MAX_DATA_RXLEN)
 					wl_err("err rx data too long:%d > %d\n",
 					       len, SPRDWL_MAX_DATA_RXLEN);
 				sprdwl_rx_data_process(priv, data);
-#endif /* FPGA_LOOPBACK_TEST */
 				break;
 			case SPRDWL_TYPE_CMD:
 				if (msg->len > SPRDWL_MAX_CMD_RXLEN)
@@ -456,110 +424,6 @@ int sprdwl_pkt_log_save(struct sprdwl_intf *intf, void *data)
 	return 0;
 }
 
-#ifdef RX_NAPI
-static int sprdwl_netdev_poll_rx(struct napi_struct *napi, int budget)
-{
-	struct sprdwl_msg_buf *msg;
-	struct sprdwl_priv *priv;
-	struct sprdwl_rx_if *rx_if;
-	struct sprdwl_intf *intf;
-	void *pos = NULL, *data = NULL, *tran_data = NULL;
-	int len = 0, num = 0;
-	int print_len;
-
-	int quota = budget;
-	int done;
-
-	rx_if = container_of(napi, struct sprdwl_rx_if, napi_rx);
-	intf = rx_if->intf;
-	priv = intf->priv;
-
-	if (!intf->exit && !sprdwl_peek_msg_buf(&rx_if->rx_data_list))
-		sprdwl_rx_process(rx_if, NULL);
-
-	while (quota && (msg = sprdwl_peek_msg_buf(&rx_if->rx_data_list))) {
-		if (intf->exit)
-			goto next;
-
-		pos = msg->tran_data;
-		for (num = msg->len; num > 0; num--) {
-			pos = sprdwl_get_rx_data(intf, pos, &data, &tran_data,
-						 &len, intf->hif_offset);
-
-			wl_info("%s: rx type:%d\n",
-				__func__, SPRDWL_HEAD_GET_TYPE(data));
-
-			/* len in mbuf_t just means buffer len in ADMA,
-			 * so need to get data len in sdiohal_puh
-			 */
-			if (((struct sdiohal_puh *)tran_data)->len > 100)
-				print_len = 100;
-			else
-				print_len = ((struct sdiohal_puh *)
-					     tran_data)->len;
-			sprdwl_hex_dump("rx data",
-					(unsigned char *)data, print_len);
-
-			if (sprdwl_sdio_process_credit(intf, data))
-				goto free;
-
-			switch (SPRDWL_HEAD_GET_TYPE(data)) {
-			case SPRDWL_TYPE_DATA_SPECIAL:
-				if (msg->len > SPRDWL_MAX_DATA_RXLEN)
-					wl_err("err data trans too long:%d > %d\n",
-					       len, SPRDWL_MAX_CMD_RXLEN);
-				sprdwl_rx_mh_data_process(rx_if, tran_data, len,
-							  msg->buffer_type);
-				tran_data = NULL;
-				data = NULL;
-				break;
-			case SPRDWL_TYPE_DATA_PCIE_ADDR:
-				if (msg->len > SPRDWL_MAX_CMD_RXLEN)
-					wl_err("err rx mh data too long:%d > %d\n",
-					       len, SPRDWL_MAX_DATA_RXLEN);
-				sprdwl_rx_mh_addr_process(rx_if, tran_data, len,
-							  msg->buffer_type);
-				tran_data = NULL;
-				data = NULL;
-				break;
-			default:
-				wl_err("rx unknown type:%d\n",
-				       SPRDWL_HEAD_GET_TYPE(data));
-				break;
-			}
-free:
-			/* Marlin3 should release buffer by ourself */
-			if (tran_data)
-				sprdwl_free_data(tran_data, msg->buffer_type);
-
-			if (!pos) {
-				wl_debug("%s no mbuf\n", __func__);
-				break;
-			}
-		}
-next:
-		/* TODO: Should we free mbuf one by one? */
-		sprdwl_free_rx_data(intf, msg->fifo_id, msg->tran_data,
-				    msg->data, msg->len);
-		sprdwl_dequeue_msg_buf(msg, &rx_if->rx_data_list);
-		quota--;
-	}
-
-	done = budget - quota;
-	if (done <= 1)
-		napi_complete(napi);
-
-	return done;
-}
-
-void sprdwl_rx_napi_init(struct net_device *ndev, struct sprdwl_intf *intf)
-{
-	struct sprdwl_rx_if *rx_if = (struct sprdwl_rx_if *)intf->sprdwl_rx;
-
-	netif_napi_add(ndev, &rx_if->napi_rx, sprdwl_netdev_poll_rx, 16);
-	napi_enable(&rx_if->napi_rx);
-}
-#endif
 
 int sprdwl_rx_init(struct sprdwl_intf *intf)
 {
@@ -580,14 +444,6 @@ int sprdwl_rx_init(struct sprdwl_intf *intf)
 		goto err_rx_list;
 	}
 
-#ifdef RX_NAPI
-	ret = sprdwl_msg_init(SPRDWL_RX_MSG_NUM, &rx_if->rx_data_list);
-	if (ret) {
-		wl_err("%s tx_buf create failed: %d\n",
-		       __func__, ret);
-		goto err_rx_data_list;
-	}
-#endif
 
 	/* init rx_work */
 	rx_if->rx_queue =
@@ -602,7 +458,6 @@ int sprdwl_rx_init(struct sprdwl_intf *intf)
 	/*init rx_queue*/
 	INIT_WORK(&rx_if->rx_work, sprdwl_rx_work_queue);
 
-#ifdef SPLIT_STACK
 	rx_if->rx_net_workq = alloc_ordered_workqueue("SPRDWL_RX_NET_QUEUE",
 					WQ_HIGHPRI | WQ_CPU_INTENSIVE |
 					WQ_MEM_RECLAIM);
@@ -614,7 +469,6 @@ int sprdwl_rx_init(struct sprdwl_intf *intf)
 
 	/*init rx_queue*/
 	INIT_WORK(&rx_if->rx_net_work, sprdwl_rx_net_work_queue);
-#endif
 
 	ret = sprdwl_defrag_init(&rx_if->defrag_entry);
 	if (ret) {
@@ -639,16 +493,10 @@ int sprdwl_rx_init(struct sprdwl_intf *intf)
 err_rx_mm:
 	sprdwl_mm_deinit(&rx_if->mm_entry, intf);
 err_rx_defrag:
-#ifdef SPLIT_STACK
 	destroy_workqueue(rx_if->rx_net_workq);
 err_rx_net_work:
-#endif
 	destroy_workqueue(rx_if->rx_queue);
 err_rx_work:
-#ifdef RX_NAPI
-	sprdwl_msg_deinit(&rx_if->rx_data_list);
-err_rx_data_list:
-#endif
 	sprdwl_msg_deinit(&rx_if->rx_list);
 err_rx_list:
 	kfree(rx_if);
@@ -663,16 +511,10 @@ int sprdwl_rx_deinit(struct sprdwl_intf *intf)
 	flush_workqueue(rx_if->rx_queue);
 	destroy_workqueue(rx_if->rx_queue);
 
-#ifdef SPLIT_STACK
 	flush_workqueue(rx_if->rx_net_workq);
 	destroy_workqueue(rx_if->rx_net_workq);
-#endif
 
 	sprdwl_msg_deinit(&rx_if->rx_list);
-#ifdef RX_NAPI
-	sprdwl_msg_deinit(&rx_if->rx_data_list);
-	napi_disable(&rx_if->napi_rx);
-#endif
 
 	sprdwl_defrag_deinit(&rx_if->defrag_entry);
 	sprdwl_mm_deinit(&rx_if->mm_entry, intf);

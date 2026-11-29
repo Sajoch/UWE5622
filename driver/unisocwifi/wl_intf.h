@@ -55,15 +55,6 @@
 #define ADD_LUT_INDEX 1
 #define UPD_LUT_INDEX 2
 
-#ifdef SPRDWL_TX_SELF
-#include <linux/wakelock.h>
-struct sprdwl_tx_buf {
-	unsigned char   *base;
-	unsigned short  buf_len;
-	unsigned short  curpos;
-	int change_size;
-};
-#endif
 
 #define MAX_CHN_NUM 16
 struct sprdwl_intf_ops {
@@ -174,15 +165,6 @@ struct txc_addr_buff {
 	((struct sprdwl_msg_buf *) \
 	(*(unsigned long *)((ptr)->buf - sizeof(unsigned long *))))
 
-#if defined(MORE_DEBUG)
-#define STATS_COUNT 200
-
-#define UPDATE_TX_PACKETS(dev, tx_count, tx_bytes) do { \
-	(dev)->stats.tx_packets += (tx_count); \
-	(dev)->stats.tx_bytes += (tx_bytes); \
-	(dev)->stats.gap_num += (tx_count); \
-} while (0)
-#endif
 
 #define DOT11_ADDBA_POLICY_DELAYED	0 /* delayed BA policy */
 
@@ -259,14 +241,6 @@ void *sprdwl_get_rx_data(struct sprdwl_intf *intf, void *pos, void **data,
 void sprdwl_free_rx_data(struct sprdwl_intf *intf,
 			 int chn, void *head, void *tail, int num);
 
-#if defined FPGA_LOOPBACK_TEST
-int sprdwl_intf_tx_data_fpga_test(struct sprdwl_intf *intf,
-				  unsigned char *data, int len);
-int sprdwl_intf_fill_msdu_dscr_test(struct sprdwl_priv *priv,
-				    struct sk_buff *skb,
-				    u8 type,
-				    u8 offset);
-#endif /* FPGA_LOOPBACK_TEST */
 
 void sprdwl_hex_dump(unsigned char *name,
 		     unsigned char *data, unsigned short len);

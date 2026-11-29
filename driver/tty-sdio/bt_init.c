@@ -64,9 +64,6 @@ module_param(bdaddr, charp, 0444);
 MODULE_PARM_DESC(bdaddr,
 	"Bluetooth device address XX:XX:XX:XX:XX:XX (default: Allwinner addr_mgt \"bt\" address, else the one in bt_configure_pskey.ini)");
 
-#if IS_ENABLED(CONFIG_SUNXI_ADDR_MGT)
-extern int get_custom_mac_address(int fmt, char *name, char *addr);
-#endif
 
 struct ini_entry {
 	char key[64];
@@ -294,14 +291,6 @@ static int sprd_bt_get_bdaddr(struct device *dev, const struct ini_config *cfg,
 		dev_warn(dev, "ignoring malformed bdaddr=\"%s\"\n", bdaddr);
 	}
 
-#if IS_ENABLED(CONFIG_SUNXI_ADDR_MGT)
-	/* fmt 1 = raw bytes; returns the address type (>= 0) on success */
-	if (get_custom_mac_address(1, "bt", (char *)addr) >= 0) {
-		dev_info(dev, "BD address %pM from addr_mgt\n", addr);
-		return 0;
-	}
-	dev_warn(dev, "addr_mgt has no bt address, using the ini default\n");
-#endif
 
 	entry = ini_get(cfg, "device_addr", BD_ADDR_LEN, BD_ADDR_LEN);
 	if (!entry)

@@ -14,23 +14,11 @@
 #define WCN_DEBUG_MAX_PATH_LEN	110
 
 /* size of cp2 log files, default is 20M. */
-#ifdef CONFIG_CUSTOMIZE_UNISOC_DBG_FILESIZE
-#define UNISOC_DBG_FILESIZE_DEFAULT CONFIG_CUSTOMIZE_UNISOC_DBG_FILESIZE
-#else
 #define UNISOC_DBG_FILESIZE_DEFAULT 20
-#endif
 /* num of cp2 log files. */
-#ifdef CONFIG_CUSTOMIZE_UNISOC_DBG_FILENUM
-#define UNISOC_DBG_FILENUM_DEFAULT CONFIG_CUSTOMIZE_UNISOC_DBG_FILENUM
-#else
 #define UNISOC_DBG_FILENUM_DEFAULT 2
-#endif
 /* path of cp2 log and mem files. */
-#ifdef CONFIG_CUSTOMIZE_UNISOC_DBG_PATH
-#define UNISOC_DBG_PATH_DEFAULT CONFIG_CUSTOMIZE_UNISOC_DBG_PATH
-#else
 #define UNISOC_DBG_PATH_DEFAULT "/data/unisoc_dbg"
-#endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)
 MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");

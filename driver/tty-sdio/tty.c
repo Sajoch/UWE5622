@@ -126,37 +126,6 @@ static struct attribute_group bluetooth_group = {
 	.attrs = bluetooth_attrs,
 };
 
-#ifdef KERNEL_VERSION_414
-static ssize_t chipid_show(struct device *dev,
-	   struct device_attribute *attr, char *buf)
-{
-	int i = 0, id;
-	const char *id_str = NULL;
-
-	id = wcn_get_chip_type();
-	id_str = wcn_get_chip_name();
-	pr_info("%s: chipid: %d, chipid_str: %s", __func__, id, id_str);
-
-	i = scnprintf(buf, PAGE_SIZE, "%d/", id);
-	pr_info("%s: buf: %s, i = %d", __func__, buf, i);
-	strcat(buf, id_str);
-	i += scnprintf(buf + i, PAGE_SIZE - i, buf + i);
-	pr_info("%s: buf: %s, i = %d", __func__, buf, i);
-	return i;
-}
-
-static DEVICE_ATTR_RO(chipid);
-
-static struct attribute *bluetooth_attrs[] = {
-	&dev_attr_chipid.attr,
-	NULL,
-};
-
-static struct attribute_group bluetooth_group = {
-	.name = NULL,
-	.attrs = bluetooth_attrs,
-};
-#endif
 
 static void hex_dump(unsigned char *bin, size_t binsz)
 {
@@ -262,9 +231,6 @@ static int mtty_rx_cb(int chn, struct mbuf_t *head, struct mbuf_t *tail, int num
 {
 	int ret = 0, block_size;
 	struct rx_data *rx;
-#ifndef WOBLE_FUN
-	bt_wakeup_host();
-#endif
 	block_size = ((head->buf[2] & 0x7F) << 9) + (head->buf[1] << 1) + (head->buf[0] >> 7);
 
 	if (log_level == MTTY_LOG_LEVEL_VER) {
@@ -597,18 +563,9 @@ error:
 
 static inline void mtty_destroy_pdata(struct mtty_init_data **init)
 {
-#if (defined CONFIG_OF) && !(defined OTT_UWE)
-	struct mtty_init_data *pdata = *init;
-
-	kfree(pdata);
-
-	*init = NULL;
-#else
 	return;
-#endif
 }
 
-#ifdef WOBLE_FUN
 static int bt_tx_powerchange(int channel, int is_resume)
 {
 	unsigned long power_state = marlin_get_power_state();
@@ -625,7 +582,6 @@ static int bt_tx_powerchange(int channel, int is_resume)
 
 	return 0;
 }
-#endif
 
 struct mchn_ops_t bt_rx_ops = {
 	.channel = BT_RX_CHANNEL,
@@ -641,9 +597,7 @@ struct mchn_ops_t bt_tx_ops = {
 	.inout = BT_TX_INOUT,
 	.pool_size = BT_TX_POOL_SIZE,
 	.pop_link = mtty_tx_cb,
-#ifdef WOBLE_FUN
 	.power_notify = bt_tx_powerchange,
-#endif
 };
 
 static void mtty_bt_restart(struct work_struct *work)
@@ -688,22 +642,11 @@ static int  mtty_probe(struct platform_device *pdev)
 					pdev->dev.platform_data;
 	struct mtty_device *mtty;
 	int rval = 0;
-#ifdef OTT_UWE
 	static struct mtty_init_data mtty_driver_data = {
 		.name = "ttyBT",
 	};
 
 	pdata = &mtty_driver_data;
-#else
-	if (pdev->dev.of_node && !pdata) {
-		rval = mtty_parse_dt(&pdata, &pdev->dev);
-		if (rval) {
-			pr_err("failed to parse mtty device tree, ret=%d\n",
-					rval);
-			return rval;
-		}
-	}
-#endif
 
 	mtty = kzalloc(sizeof(struct mtty_device), GFP_KERNEL);
 	if (mtty == NULL) {
@@ -824,7 +767,6 @@ int marlin_sdio_write(const unsigned char *buf, int count)
 	return count;
 }
 
-#ifdef WOBLE_FUN
 static void  mtty_shutdown(struct platform_device *pdev)
 {
 	unsigned long int power_state = marlin_get_power_state();
@@ -836,7 +778,6 @@ static void  mtty_shutdown(struct platform_device *pdev)
 	}
 	return;
 }
-#endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
 static void mtty_remove(struct platform_device *pdev)
@@ -883,12 +824,9 @@ static struct platform_driver mtty_driver = {
 	},
 	.probe = mtty_probe,
 	.remove = mtty_remove,
-#ifdef WOBLE_FUN
 	.shutdown = mtty_shutdown,
-#endif
 };
 
-#ifdef OTT_UWE
 static struct platform_device *mtty_pdev;
 
 static bool mtty_has_dt_node(void)
@@ -944,9 +882,6 @@ static void __exit mtty_pdev_exit(void)
 
 module_init(mtty_pdev_init);
 module_exit(mtty_pdev_exit);
-#else
-module_platform_driver(mtty_driver);
-#endif
 
 MODULE_AUTHOR("Unisoc wcn bt");
 MODULE_DESCRIPTION("Unisoc marlin tty driver");

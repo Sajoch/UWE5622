@@ -28,17 +28,10 @@
 #include "rx_msg.h"
 #include "wl_core.h"
 #include "tcp_ack.h"
-#ifdef DFS_MASTER
-#include "11h.h"
-#endif
 
-#ifdef RTT_SUPPORT
 #include "rtt.h"
-#endif /* RTT_SUPPORT */
 
-#ifdef TCPACK_DELAY_SUPPORT
 #include "tcp_ack.h"
-#endif
 
 struct sprdwl_priv *g_sprdwl_priv;
 
@@ -77,22 +70,11 @@ void sprdwl_netif_rx(struct sk_buff *skb, struct net_device *ndev)
 
 	ndev->stats.rx_packets++;
 	ndev->stats.rx_bytes += skb->len;
-#if defined(MORE_DEBUG)
-		intf->stats.rx_packets++;
-		intf->stats.rx_bytes += skb->len;
-		if (skb->pkt_type == PACKET_MULTICAST)
-			intf->stats.rx_multicast++;
-#endif
 
-#ifndef RX_NAPI
 /*to ensure data handled in netif in order*/
 	local_bh_disable();
 	netif_receive_skb(skb);
 	local_bh_enable();
-#else
-	skb_orphan(skb);
-	napi_gro_receive(&rx_if->napi_rx, skb);
-#endif
 }
 
 void sprdwl_stop_net(struct sprdwl_vif *vif)
@@ -149,49 +131,6 @@ void sprdwl_net_flowcontrl(struct sprdwl_priv *priv,
 		sprdwl_netflowcontrl_all(priv, state);
 }
 
-#ifdef PPPOE_LLC_SUPPORT
-static struct sk_buff *sprdwl_fill_pppoe_llc_header(struct sk_buff *skb)
-{
-#define LLC_HEADER_LEN 8
-	struct ethhdr *ethhdr = NULL;
-	char *llc = NULL;
-	char llc_header_disc[] = {0xAA, 0xAA, 0x03, 0x00, 0x00, 0x00, 0x88, 0x63};
-	char llc_header_sec[] = {0xAA, 0xAA, 0x03, 0x00, 0x00, 0x00, 0x88, 0x64};
-
-	ethhdr = (struct ethhdr *)skb->data;
-
-	switch (htons(ethhdr->h_proto)) {
-	case ETH_P_PPP_DISC:
-		llc = llc_header_disc;
-		break;
-	case ETH_P_PPP_SES:
-		llc = llc_header_sec;
-		break;
-	default:
-		return skb;
-	}
-
-	if (unlikely(skb_headroom(skb) < LLC_HEADER_LEN)) {
-		struct sk_buff *skb2 = NULL;
-		skb2 = skb_realloc_headroom(skb, LLC_HEADER_LEN);
-		if (!skb2) {
-			kfree_skb(skb);
-			pr_err("realloc skb headroom for llc failed\n");
-			return NULL;
-		}
-		if (skb->sk)
-			skb_set_owner_w(skb2, skb->sk);
-		consume_skb(skb);
-		skb = skb2;
-	}
-
-	skb_push(skb, LLC_HEADER_LEN);
-	memmove(skb->data, skb->data + LLC_HEADER_LEN, 14);
-	memcpy(skb->data + 14, llc, LLC_HEADER_LEN);
-
-	return skb;
-}
-#endif
 static int sprdwl_start_xmit(struct sk_buff *skb, struct net_device *ndev)
 {
 	struct sprdwl_vif *vif = netdev_priv(ndev);
@@ -282,13 +221,6 @@ static int sprdwl_start_xmit(struct sk_buff *skb, struct net_device *ndev)
 			goto out;
 		}
 	}
-#ifdef PPPOE_LLC_SUPPORT
-	skb = sprdwl_fill_pppoe_llc_header(skb);
-	if (!skb) {
-		sprdwl_intf_free_msg_buf(vif->priv, msg);
-		return NETDEV_TX_OK;
-	}
-#endif
 	ret = sprdwl_send_data(vif, msg, skb, 0);
 	if (ret) {
 		wl_ndev_log(L_ERR, ndev, "%s drop msg due to TX Err\n", __func__);
@@ -332,9 +264,6 @@ static void sprdwl_uninit(struct net_device *ndev)
 static int sprdwl_open(struct net_device *ndev)
 {
 	wl_ndev_log(L_DBG, ndev, "%s\n", __func__);
-#ifdef DFS_MASTER
-	netif_carrier_off(ndev);
-#endif
 
 	netif_start_queue(ndev);
 
@@ -641,7 +570,6 @@ static int sprdwl_priv_cmd(struct net_device *ndev, struct ifreq *ifr)
 		ret = sprdwl_power_save(priv, vif->ctx_id,
 					SPRDWL_SCREEN_ON_OFF, value);
 	} else {
-#ifdef OTT_UWE
 		if (!strncasecmp(command, CMD_BTCOEXSCAN_STOP,
 					strlen(CMD_BTCOEXSCAN_STOP)))
 			ret = 0;
@@ -679,10 +607,6 @@ static int sprdwl_priv_cmd(struct net_device *ndev, struct ifreq *ifr)
 			wl_ndev_log(L_ERR, ndev, "sprdbg: %s command(%s) not support\n", __func__, command);
 			ret = -ENOTSUPP;
 		}
-#else
-		wl_ndev_log(L_ERR, ndev, "sprdbg: %s command(%s) not support\n", __func__, command);
-		ret = -ENOTSUPP;
-#endif
 	}
 out:
 	kfree(command);
@@ -1096,9 +1020,6 @@ static struct notifier_block sprdwl_inet6addr_cb = {
 	.notifier_call = sprdwl_inetaddr6_event
 };
 
-#if IS_ENABLED(CONFIG_SUNXI_ADDR_MGT)
-extern int get_custom_mac_address(int fmt, char *name, char *addr);
-#endif
 static void sprdwl_set_mac_addr(struct sprdwl_vif *vif, u8 *pending_addr,
 				u8 *addr)
 {
@@ -1114,9 +1035,6 @@ static void sprdwl_set_mac_addr(struct sprdwl_vif *vif, u8 *pending_addr,
 	if (!addr) {
 		return;
 	}
-#if IS_ENABLED(CONFIG_SUNXI_ADDR_MGT)
-	get_custom_mac_address(1, "wifi", custom_mac);
-#endif
 
 	if (is_valid_ether_addr(custom_mac)) {
 		ether_addr_copy(addr, custom_mac);
@@ -1177,7 +1095,6 @@ void clean_scan_list(struct sprdwl_vif *vif)
 	wl_info("delete scan node num:%d\n", count);
 }
 
-#ifdef ACS_SUPPORT
 void clean_survey_info_list(struct sprdwl_vif *vif)
 {
 	struct sprdwl_bssid *bssid = NULL, *pos_bssid = NULL;
@@ -1316,7 +1233,6 @@ void acs_scan_result(struct sprdwl_vif *vif, u16 chan,
 		}
 	}
 }
-#endif /* ACS_SUPPORT */
 
 static void sprdwl_init_vif(struct sprdwl_priv *priv, struct sprdwl_vif *vif,
 			    const char *name)
@@ -1326,10 +1242,8 @@ static void sprdwl_init_vif(struct sprdwl_priv *priv, struct sprdwl_vif *vif,
 	strcpy(vif->name, name);
 	vif->priv = priv;
 	vif->sm_state = SPRDWL_DISCONNECTED;
-#ifdef ACS_SUPPORT
 	/* Init ACS */
 	INIT_LIST_HEAD(&vif->survey_info_list);
-#endif
 	INIT_LIST_HEAD(&vif->scan_head_ptr);
 }
 
@@ -1371,7 +1285,6 @@ static void sprdwl_deinit_vif(struct sprdwl_vif *vif)
 	}
 }
 
-#ifndef CONFIG_P2P_INTF
 static struct sprdwl_vif *sprdwl_register_wdev(struct sprdwl_priv *priv,
 					       const char *name,
 					       enum nl80211_iftype type,
@@ -1397,7 +1310,6 @@ static struct sprdwl_vif *sprdwl_register_wdev(struct sprdwl_priv *priv,
 
 	return vif;
 }
-#endif
 
 static void sprdwl_unregister_wdev(struct sprdwl_vif *vif)
 {
@@ -1472,19 +1384,12 @@ static struct sprdwl_vif *sprdwl_register_netdev(struct sprdwl_priv *priv,
 #else
 	ndev->features |= NETIF_F_ALL_CSUM;
 #endif
-#ifdef RX_NAPI
-	ndev->features |= NETIF_F_GRO;
-#endif
 	ndev->features |= NETIF_F_SG;
 	SET_NETDEV_DEV(ndev, wiphy_dev(priv->wiphy));
 
 	sprdwl_set_mac_addr(vif, addr, target_mac_addr);
 	dev_addr_set(ndev, target_mac_addr);
 
-#ifdef CONFIG_P2P_INTF
-	if (type == NL80211_IFTYPE_P2P_DEVICE)
-		wdev->iftype = NL80211_IFTYPE_STATION;
-#endif
 
 	/* register new Ethernet interface */
 	ret = register_netdevice(ndev);
@@ -1518,26 +1423,15 @@ struct wireless_dev *sprdwl_add_iface(struct sprdwl_priv *priv,
 {
 	struct sprdwl_vif *vif;
 
-#ifndef CONFIG_P2P_INTF
 	if (type == NL80211_IFTYPE_P2P_DEVICE)
 		vif = sprdwl_register_wdev(priv, name, type, addr);
 	else
 		vif = sprdwl_register_netdev(priv, name, type, addr);
-#else
-	vif = sprdwl_register_netdev(priv, name, type, addr);
-#endif
 
 	if (IS_ERR(vif)) {
 		wl_err("failed to add iface '%s'\n", name);
 		return (void *)vif;
 	}
-#ifdef SYNC_DISCONNECT
-	init_waitqueue_head(&vif->disconnect_wq);
-	atomic_set(&vif->sync_disconnect_event, 0);
-#endif
-#ifdef DFS_MASTER
-	sprdwl_init_dfs_master(vif);
-#endif
 
 	spin_lock_bh(&priv->list_lock);
 	list_add_tail(&vif->vif_node, &priv->vif_list);
@@ -1548,9 +1442,6 @@ struct wireless_dev *sprdwl_add_iface(struct sprdwl_priv *priv,
 
 int sprdwl_del_iface(struct sprdwl_priv *priv, struct sprdwl_vif *vif)
 {
-#ifdef DFS_MASTER
-	sprdwl_deinit_dfs_master(vif);
-#endif
 	if (!vif->ndev)
 		sprdwl_unregister_wdev(vif);
 	else
@@ -1603,9 +1494,7 @@ int sprdwl_core_init(struct device *dev, struct sprdwl_priv *priv)
 	sprdwl_download_ini(priv);
 	sprdwl_tcp_ack_init(priv);
 	sprdwl_get_fw_info(priv);
-#ifdef RTT_SUPPORT
 	sprdwl_ftm_init(priv);
-#endif /* RTT_SUPPORT */
 	sprdwl_setup_wiphy(wiphy, priv);
 	sprdwl_vendor_init(wiphy);
 	set_wiphy_dev(wiphy, dev);
@@ -1627,21 +1516,7 @@ int sprdwl_core_init(struct device *dev, struct sprdwl_priv *priv)
 		goto out;
 	}
 
-#ifdef CONFIG_P2P_INTF
-	rtnl_lock();
-	wdev = sprdwl_add_iface(priv, "p2p%d", NL80211_IFTYPE_P2P_DEVICE, NULL);
-	rtnl_unlock();
-	if (IS_ERR(wdev)) {
-		wiphy_unregister(wiphy);
-		ret = -ENXIO;
-		goto out;
-	}
-#endif
 
-#ifdef RX_NAPI
-	sprdwl_rx_napi_init(wdev->netdev,
-			    ((struct sprdwl_intf *)priv->hw_priv));
-#endif
 
 	qos_enable(1);
 	sprdwl_init_npi();
@@ -1682,9 +1557,7 @@ int sprdwl_core_deinit(struct sprdwl_priv *priv)
 	wiphy_unregister(priv->wiphy);
 	sprdwl_cmd_wake_upall();
 	sprdwl_tcp_ack_deinit(priv);
-#ifdef RTT_SUPPORT
 	sprdwl_ftm_deinit(priv);
-#endif /* RTT_SUPPORT */
 	trace_info_deinit();
 
 	return 0;

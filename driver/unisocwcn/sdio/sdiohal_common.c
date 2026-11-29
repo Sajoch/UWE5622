@@ -323,7 +323,6 @@ static void sdiohal_spinlock_init(void)
 }
 
 /* for sleep */
-#ifdef CONFIG_WCN_SLP
 void sdiohal_cp_tx_sleep(enum slp_subsys subsys)
 {
 	struct sdiohal_data_t *p_data = sdiohal_get_data();
@@ -379,7 +378,6 @@ void sdiohal_cp_rx_wakeup(enum slp_subsys subsys)
 	slp_mgr_drv_sleep(subsys, false);
 	slp_mgr_wakeup(subsys);
 }
-#endif
 
 void sdiohal_resume_check(void)
 {

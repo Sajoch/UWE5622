@@ -38,9 +38,7 @@ int sprdwl_cfg80211_join_ibss(struct wiphy *wiphy,
 	u8 coalesce = IBSS_COLESCE;
 	u8 scan_suppress = IBSS_SCAN_SUPPRESS;
 	u8 atim = IBSS_ATIM;
-#ifdef IBSS_RSN_SUPPORT
 	u8 wpa_version = WPA_RSN;
-#endif /* IBSS_RSN_SUPPORT */
 
 	struct sprdwl_vif *vif = netdev_priv(ndev);
 
@@ -118,7 +116,6 @@ int sprdwl_cfg80211_join_ibss(struct wiphy *wiphy,
 		return ret;
 	}
 
-#ifdef IBSS_RSN_SUPPORT
 	ret = sprdwl_set_ibss_attribute(vif->priv, vif->mode,
 					SPRDWL_IBSS_WPA_VERSION, wpa_version);
 	if (ret) {
@@ -126,7 +123,6 @@ int sprdwl_cfg80211_join_ibss(struct wiphy *wiphy,
 			   __func__, ret);
 		return ret;
 	}
-#endif /* IBSS_RSN_SUPPORT */
 
 	ret = sprdwl_ibss_join(vif->priv, vif->mode,
 			       &join_params, join_params_size);

@@ -89,12 +89,8 @@ struct mchn_ops_t {
 };
 
 struct sdio_puh_t {
-#ifdef CONFIG_SDIOM
-	unsigned int pad:7;
-#else
 	unsigned int pad:6;
 	unsigned int check_sum:1;
-#endif
 	unsigned int len:16;
 	unsigned int eof:1;
 	unsigned int subtype:4;
@@ -102,12 +98,8 @@ struct sdio_puh_t {
 }; /* 32bits public header */
 
 struct bus_puh_t {
-#ifdef CONFIG_SDIOM
-	unsigned int pad:7;
-#else
 	unsigned int pad:6;
 	unsigned int check_sum:1;
-#endif
 	unsigned int len:16;
 	unsigned int eof:1;
 	unsigned int subtype:4;

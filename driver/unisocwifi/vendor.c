@@ -18,13 +18,9 @@
 #include "cmdevt.h"
 #include "vendor.h"
 #include "npi.h"
-#ifdef NAN_SUPPORT
 #include "nan.h"
 #include <linux/version.h>
-#endif /* NAN_SUPPORT */
-#ifdef RTT_SUPPORT
 #include "rtt.h"
-#endif /* RTT_SUPPORT */
 
 #define VENDOR_SCAN_RESULT_EXPIRE	(7 * HZ)
 
@@ -476,10 +472,8 @@ static int sprdwl_vendor_get_llstat_handler(struct wiphy *wiphy,
 
 	struct sprdwl_priv *priv = wiphy_priv(wiphy);
 	struct sprdwl_vif *vif = container_of(wdev, struct sprdwl_vif, wdev);
-#ifdef CP2_RESET_SUPPORT
 	if (true == priv->sync.scan_not_allowed)
 		return 0;
-#endif
 	if (!priv || !vif)
 		return -EIO;
 	if (!(priv->fw_capa & SPRDWL_CAPA_LL_STATS))
@@ -4114,7 +4108,6 @@ const struct wiphy_vendor_command sprdwl_vendor_cmd[] = {
 		.doit = sprdwl_vendor_set_sar_limits,
 	},
 
-#ifdef NAN_SUPPORT
 	{ /* 0x1300 */
 		{
 		    .vendor_id = OUI_SPREAD,
@@ -4125,8 +4118,6 @@ const struct wiphy_vendor_command sprdwl_vendor_cmd[] = {
 		.policy = sprdwl_vendor_cmd_default_policy,
 		.doit = sprdwl_vendor_nan_cmds
 	},
-#endif /* NAN_SUPPORT */
-#ifdef RTT_SUPPORT
 	{
 		{
 		    .vendor_id = OUI_SPREAD,
@@ -4167,7 +4158,6 @@ const struct wiphy_vendor_command sprdwl_vendor_cmd[] = {
 		.policy = sprdwl_vendor_cmd_default_policy,
 		.doit = sprdwl_ftm_configure_responder
 	}
-#endif /* RTT_SUPPORT */
 };
 
 static const struct nl80211_vendor_cmd_info sprdwl_vendor_events[] = {

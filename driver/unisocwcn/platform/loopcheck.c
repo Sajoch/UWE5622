@@ -9,7 +9,6 @@
 #define WCN_LOOPCHECK_INIT	1
 #define WCN_LOOPCHECK_OPEN	2
 
-#ifdef CONFIG_WCN_LOOPCHECK
 struct wcn_loopcheck {
 	unsigned long status;
 	struct completion completion;
@@ -18,7 +17,6 @@ struct wcn_loopcheck {
 };
 
 static struct wcn_loopcheck loopcheck;
-#endif
 static struct completion atcmd_completion;
 static struct mutex atcmd_lock;
 
@@ -57,7 +55,6 @@ static int at_cmd_send(char *buf, unsigned int len)
 	return ret;
 }
 
-#ifdef CONFIG_WCN_LOOPCHECK
 static void loopcheck_work_queue(struct work_struct *work)
 {
 	int ret;
@@ -85,7 +82,6 @@ static void loopcheck_work_queue(struct work_struct *work)
 	ret = queue_delayed_work(loopcheck.workqueue, &loopcheck.work,
 				 LOOPCHECK_TIMER_INTERVAL * HZ);
 }
-#endif
 
 void switch_cp2_log(bool flag)
 {
@@ -120,34 +116,12 @@ int get_board_ant_num(void)
 	/* 1. uwe5621 module on RK board(rk3368):
 	 * Antenna num is fixed to one.
 	 */
-#ifdef CONFIG_RK_BOARD
-#ifndef CONFIG_CHECK_DRIVER_BY_CHIPID
-#ifdef CONFIG_UWE5621
-	WCN_INFO("%s [one_ant]\n", __func__);
-	return MARLIN_ONE_ANT;
-#endif
-#else /*CONFIG_CHECK_DRIVER_BY_CHIPID*/
-	if (wcn_get_chip_model() == WCN_CHIP_MARLIN3) {
-		WCN_INFO("%s [one_ant]\n", __func__);
-		return MARLIN_ONE_ANT;
-	}
-#endif
-#endif /* CONFIG_RK_BOARD */
 
 	/* 2. uwe5622 module:
 	 * Antenna num is fixed to one.
 	 */
-#ifndef CONFIG_CHECK_DRIVER_BY_CHIPID
-#ifdef CONFIG_UWE5622
 	WCN_INFO("%s [one_ant]\n", __func__);
 	return MARLIN_ONE_ANT;
-#endif
-#else /*CONFIG_CHECK_DRIVER_BY_CHIPID*/
-	if (wcn_get_chip_model() == WCN_CHIP_MARLIN3L) {
-		WCN_INFO("%s [one_ant]\n", __func__);
-		return MARLIN_ONE_ANT;
-	}
-#endif
 
 	/* 3. Other situations:
 	 * send at cmd to get antenna num.
@@ -199,7 +173,6 @@ void get_cp2_version(void)
 		WCN_ERR("didn't get CP2 version\n");
 }
 
-#ifdef CONFIG_WCN_LOOPCHECK
 void start_loopcheck(void)
 {
 	if (!test_bit(WCN_LOOPCHECK_INIT, &loopcheck.status) ||
@@ -229,7 +202,6 @@ void complete_kernel_loopcheck(void)
 {
 	complete(&loopcheck.completion);
 }
-#endif
 
 void complete_kernel_atcmd(void)
 {
@@ -238,7 +210,6 @@ void complete_kernel_atcmd(void)
 
 int loopcheck_init(void)
 {
-#ifdef CONFIG_WCN_LOOPCHECK
 	WCN_DEBUG("loopcheck_init\n");
 	loopcheck.status = 0;
 	init_completion(&loopcheck.completion);
@@ -250,7 +221,6 @@ int loopcheck_init(void)
 	}
 	set_bit(WCN_LOOPCHECK_INIT, &loopcheck.status);
 	INIT_DELAYED_WORK(&loopcheck.work, loopcheck_work_queue);
-#endif
 	init_completion(&atcmd_completion);
 	mutex_init(&atcmd_lock);
 
@@ -259,11 +229,9 @@ int loopcheck_init(void)
 
 int loopcheck_deinit(void)
 {
-#ifdef CONFIG_WCN_LOOPCHECK
 	stop_loopcheck();
 	destroy_workqueue(loopcheck.workqueue);
 	loopcheck.status = 0;
-#endif
 	mutex_destroy(&atcmd_lock);
 
 	return 0;

@@ -82,41 +82,6 @@ struct sprdwl_peer_entry {
 	time64_t assoc_time;
 };
 
-#if defined(MORE_DEBUG)
-/*tx/rx states and performance statistics*/
-struct txrx_stats {
-	unsigned long	rx_packets;
-	/*tx success packets num*/
-	unsigned long	tx_packets;
-	unsigned long	rx_bytes;
-	/*tx success bytes num*/
-	unsigned long	tx_bytes;
-	unsigned long	rx_errors;
-	unsigned long	tx_errors;
-	unsigned int tx_nomem_errors;
-	unsigned int tx_fail_errors;
-	unsigned long	rx_dropped;
-	unsigned long	tx_dropped;
-	/*alloc pkt fail*/
-	unsigned long rx_pktgetfail;
-	unsigned long tx_pktgetfail;
-	/* Number of tx packets we had to realloc for headroom */
-	unsigned long tx_realloc;
-	/* multicast packets received */
-	unsigned long	rx_multicast;
-	unsigned long	tx_multicast;
-	unsigned long tx_cost_time;
-	unsigned long tx_avg_time;
-	unsigned long tx_arp_num;
-	/*qos ac stream1 sent num*/
-	unsigned long ac1_num;
-	/*qos ac stream2 sent num*/
-	unsigned long ac2_num;
-	unsigned long tx_filter_num;
-	/*statistical sample count*/
-	unsigned int gap_num;
-};
-#endif
 
 struct tdls_flow_count_para {
 	u8 valid;
@@ -159,18 +124,12 @@ struct sprdwl_intf {
 	struct sprdwl_peer_entry peer_entry[MAX_LUT_NUM];
 	unsigned long tx_num[MAX_LUT_NUM];
 	unsigned char *skb_da;
-#if defined FPGA_LOOPBACK_TEST
-	int loopback_n;
-#endif
 
 	int hif_offset;
 	unsigned char rx_cmd_port;
 	unsigned char rx_data_port;
 	unsigned char tx_cmd_port;
 	unsigned char tx_data_port;
-#if defined(MORE_DEBUG)
-	struct txrx_stats stats;
-#endif
 
 	u8 tdls_flow_count_enable;
 	struct tdls_flow_count_para tdls_flow_count[MAX_TDLS_PEER];
@@ -184,9 +143,6 @@ struct sprdwl_intf {
 
 	int fw_power_down;
 	int fw_awake;
-#ifdef UNISOC_WIFI_PS
-	struct completion suspend_completed;
-#endif
 	/*for pkt log function*/
 	loff_t lp;
 	struct file *pfile;
@@ -197,9 +153,6 @@ struct sprdwl_intf {
 	struct dbg_ini_cfg ini_cfg;
 	/*wifi bt coex mode, 1:BT is on, 0:BT is off*/
 	u8 coex_bt_on;
-#ifdef STA_SOFTAP_SCC_MODE
-	int sta_home_channel;
-#endif
 };
 
 /* HashTable */

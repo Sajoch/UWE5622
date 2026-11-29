@@ -75,7 +75,6 @@ struct qos_map_set {
 	struct qos_map_range qos_ranges[8];
 };
 
-#ifdef WMMAC_WFA_CERTIFICATION
 #define NUM_AC 4
 #define NUM_TID 16
 #define WMMAC_EDCA_TIMEOUT_MS		1000
@@ -101,7 +100,6 @@ struct wmm_ac_ts_t {
 	u8 direction;
 	u16 admitted_time;
 };
-#endif
 
 #define INCR_RING_BUFF_INDX(indx, max_num) \
 	((((indx) + 1) < (max_num)) ? ((indx) + 1) : (0))
@@ -222,7 +220,6 @@ int qos_fq_ratio(struct tx_t *qos);
 int get_list_num(struct list_head *list);
 unsigned int tid_map_to_qosindex(unsigned char tid);
 unsigned int get_tid_qosindex(void *skb, int data_offset, unsigned char *tid, unsigned char *tos);
-#ifdef WMMAC_WFA_CERTIFICATION
 void init_default_qos_map(void);
 void wmm_ac_init(struct sprdwl_priv *priv);
 void reset_wmmac_parameters(struct sprdwl_priv *priv);
@@ -243,5 +240,4 @@ void update_wmmac_vo_timeout(unsigned long data);
 void update_wmmac_vi_timeout(unsigned long data);
 unsigned int change_priority_if(struct sprdwl_priv *priv, unsigned char *tid, unsigned char *tos, u16 len);
 const u8 *get_wmm_ie(u8 *res, u16 ie_len, u8 ie, uint oui, uint oui_type);
-#endif
 #endif
