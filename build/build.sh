@@ -187,22 +187,13 @@ mycc=$("${CROSS}gcc-14" --version | head -1)
 	log "warning: kernel built with '$kcc', building with '$mycc'"
 
 # --- modules --------------------------------------------------------------------
-# The CONFIG_* values reproduce what Armbian's in-kernel build gets from
-# Kconfig on sunxi (SPARD_WLAN_SUPPORT selects AW_WIFI_DEVICE_UWE5622 and
-# AW_BIND_VERIFY, BT_VENDOR_INIT defaults to y). Out of tree there is no
-# autoconf.h, so symbols tested in C (#if IS_ENABLED) also go in KCFLAGS.
-# AW_BIND_VERIFY answers the firmware's bind-verify handshake at boot
-# ("marlin_bind_verify" in dmesg); without it the chip stays in
-# SYNC_VERIFY_WAITING.
+# driver/ is already reduced to the Allwinner SDIO configuration (the
+# vendor's #ifdef variants are resolved in the sources), so no CONFIG_* or
+# -D flags are needed here.
 cp -a "$top/driver" "$work/driver"
 log "building modules"
 make_args=(
 	-C "$KDIR" M="$work/driver" ARCH=arm64 CROSS_COMPILE="$CROSS"
-	CONFIG_AW_WIFI_DEVICE_UWE5622=y
-	CONFIG_WLAN_UWE5622=m
-	CONFIG_TTY_OVERY_SDIO=m
-	CONFIG_TTY_OVERY_SDIO_BT_VENDOR_INIT=y
-	KCFLAGS="-DCONFIG_AW_BIND_VERIFY=1 -DCONFIG_TTY_OVERY_SDIO_BT_VENDOR_INIT=1"
 )
 [ -n "${CC:-}" ] && make_args+=(CC="$CC")
 buildlog=$OUT/build-$KVER.log

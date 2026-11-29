@@ -86,9 +86,11 @@ board's kernel hook prints a warning when a kernel is installed without one.
   It then rewrites the one absolute path in the arm64 headers' `Makefile`.
 - The compiler is Debian trixie's `aarch64-linux-gnu-gcc-14`, the same one
   that built the kernel.
-- The `CONFIG_*` values reproduce Armbian's in-kernel sunxi build, including
-  `AW_BIND_VERIFY` (the firmware's bind-verify handshake at boot) and the
-  in-kernel Bluetooth vendor init. Armbian's `dkms.conf` leaves out both.
+- `driver/` is already reduced to the one configuration this board uses
+  (Allwinner, SDIO, UWE5622), the same as Armbian's in-kernel sunxi build
+  including `AW_BIND_VERIFY` (the firmware's bind-verify handshake at boot)
+  and the in-kernel Bluetooth vendor init. So the build passes no `CONFIG_*`
+  or `-D` flags.
 - The build fails on unresolved symbols or a kernel version mismatch.
 
 ## Device tree

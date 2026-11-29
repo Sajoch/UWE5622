@@ -5,11 +5,7 @@
 
 #define CHN_MAX_NUM 32
 
-#ifdef CONFIG_WCN_SDIO
 #define PUB_HEAD_RSV 4
-#else
-#define PUB_HEAD_RSV 0
-#endif
 
 enum wcn_hw_type {
 	HW_TYPE_SDIO = 0,

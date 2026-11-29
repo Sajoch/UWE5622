@@ -47,12 +47,12 @@
  * back to the wiphy) is neither needed nor correct. Let cfg80211 own the
  * domain and just relay the resulting rules to the firmware.
  */
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0) && !defined(CUSTOM_REGDOMAIN)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0)
 #define SPRDWL_CFG80211_REGDB 1
 #endif
 
 #if !defined(SPRDWL_CFG80211_REGDB) && \
-	(!defined(CONFIG_CFG80211_INTERNAL_REGDB) || defined(CUSTOM_REGDOMAIN))
+	!defined(CONFIG_CFG80211_INTERNAL_REGDB)
 #include "reg_domain.h"
 #endif
 
@@ -3888,7 +3888,7 @@ static void sprdwl_fill_reg_rule(struct sprdwl_ieee80211_regdomain *rd, u32 i,
 }
 
 #if defined(SPRDWL_CFG80211_REGDB) || \
-	(defined(CONFIG_CFG80211_INTERNAL_REGDB) && !defined(CUSTOM_REGDOMAIN))
+	defined(CONFIG_CFG80211_INTERNAL_REGDB)
 static void sprdwl_reg_notify(struct wiphy *wiphy,
 			      struct regulatory_request *request)
 {
@@ -4175,7 +4175,7 @@ void sprdwl_setup_wiphy(struct wiphy *wiphy, struct sprdwl_priv *priv)
 	struct ieee80211_sta_vht_cap *vht_info = NULL;
 	struct ieee80211_sta_ht_cap *ht_info = NULL;
 #if !defined(SPRDWL_CFG80211_REGDB) && \
-	(!defined(CONFIG_CFG80211_INTERNAL_REGDB) || defined(CUSTOM_REGDOMAIN))
+	!defined(CONFIG_CFG80211_INTERNAL_REGDB)
 	const struct ieee80211_regdomain *pRegdom;
 	char alpha2[2];
 #endif
@@ -4321,7 +4321,7 @@ void sprdwl_setup_wiphy(struct wiphy *wiphy, struct sprdwl_priv *priv)
 		wiphy->reg_notifier = sprdwl_reg_notify;
 
 #if !defined(SPRDWL_CFG80211_REGDB) && \
-	(!defined(CONFIG_CFG80211_INTERNAL_REGDB) || defined(CUSTOM_REGDOMAIN))
+	!defined(CONFIG_CFG80211_INTERNAL_REGDB)
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0))
 		wiphy->regulatory_flags |= REGULATORY_CUSTOM_REG;
 #else

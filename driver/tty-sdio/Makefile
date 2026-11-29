@@ -1,21 +1,7 @@
-# ccflags-y += -DDEBUG
-# ccflags-y += -DKERNEL_VERSION_414
+# SPDX-License-Identifier: GPL-2.0
+# Bluetooth: HCI over a tty on the SDIO link (/dev/ttyBT0).
+obj-m := sprdbt_tty.o
+
 ccflags-y += -I$(src)/../unisocwcn/include
-ccflags-y += -DOTT_UWE
-ccflags-y += -DWOBLE_FUN
 
-ifneq ($(UNISOC_BSP_INCLUDE),)
-ccflags-y += -I$(UNISOC_BSP_INCLUDE)
-endif
-
-sprdbt_tty-objs := \
-	tty.o \
-	rfkill.o \
-	lpm.o \
-	woble.o\
-	alignment/sitm.o \
-	dump.o
-sprdbt_tty-$(CONFIG_TTY_OVERY_SDIO_BT_VENDOR_INIT) += bt_init.o
-
-obj-$(CONFIG_TTY_OVERY_SDIO) += sprdbt_tty.o
-
+sprdbt_tty-y := tty.o rfkill.o lpm.o woble.o alignment/sitm.o dump.o bt_init.o

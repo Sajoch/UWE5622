@@ -1428,35 +1428,6 @@ static int sdiohal_resume(struct device *dev)
 
 	sdiohal_info("[%s]enter\n", __func__);
 
-#if (defined(CONFIG_WCN_RESUME_KEEPPWR_RESETSDIO) ||\
-	defined(CONFIG_WCN_RESUME_POWER_DOWN))
-	/*
-	 * For hisi board, sdio host will power down.
-	 * So sdio slave need to reset and reinit.
-	 */
-	mmc_power_save_host(p_data->sdio_dev_host);
-	mdelay(5);
-	mmc_power_restore_host(p_data->sdio_dev_host);
-
-	if (!p_data->pwrseq) {
-		/* Enable Function 1 */
-		sdio_claim_host(p_data->sdio_func[FUNC_1]);
-		ret = sdio_enable_func(p_data->sdio_func[FUNC_1]);
-		sdio_set_block_size(p_data->sdio_func[FUNC_1],
-				    SDIOHAL_BLK_SIZE);
-		p_data->sdio_func[FUNC_1]->max_blksize = SDIOHAL_BLK_SIZE;
-		sdio_release_host(p_data->sdio_func[FUNC_1]);
-		if (ret < 0) {
-			sdiohal_err("enable func1 err!!! ret is %d\n", ret);
-			return ret;
-		}
-		sdiohal_info("enable func1 ok\n");
-
-		atomic_set(&p_data->flag_resume, 1);
-		sdiohal_enable_slave_irq();
-	} else
-		pm_runtime_put_noidle(&func->dev);
-#endif
 
 	atomic_set(&p_data->flag_resume, 1);
 	if (!WCN_CARD_EXIST(&p_data->xmit_cnt))
@@ -1469,10 +1440,6 @@ static int sdiohal_resume(struct device *dev)
 	}
 
 
-#if (defined(CONFIG_WCN_RESUME_KEEPPWR_RESETSDIO) ||\
-	defined(CONFIG_WCN_RESUME_POWER_DOWN))
-	sdiohal_set_cp_pin_status();
-#endif
 
 	if (WCN_CARD_EXIST(&p_data->xmit_cnt)) {
 		func = container_of(dev, struct sdio_func, dev);

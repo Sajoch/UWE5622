@@ -80,7 +80,7 @@ struct gpio_config {
 
 #define WCN_FW_MAX_PATH_NUM	3
 /* path of cp2 firmware. */
-#define UNISOC_FW_PATH_DEFAULT CONFIG_CUSTOMIZE_UNISOC_FW_PATH
+#define UNISOC_FW_PATH_DEFAULT "/lib/firmware/uwe5622/"
 static char *wcn_fw_path[WCN_FW_MAX_PATH_NUM] = {
 	UNISOC_FW_PATH_DEFAULT,		/* most of projects */
 	"/lib/firmware/"		/* allwinner r328... */
@@ -1595,8 +1595,6 @@ static void marlin_send_sdio_config_to_cp_vendor(void)
 {
 	union wcn_sdiohal_config sdio_cfg = {0};
 
-#if (defined(CONFIG_HISI_BOARD) || defined(CONFIG_AML_BOARD) ||\
-	defined(CONFIG_RK_BOARD) || defined(CONFIG_AW_BOARD))
 	/* Vendor config */
 
 	/* bit[0]: sdio_config_en:
@@ -1706,10 +1704,6 @@ static void marlin_send_sdio_config_to_cp_vendor(void)
 	 */
 	WCN_INFO("sdio_config wake_host_data_separation:[bt/wifi reuse]\n");
 
-#else
-	/* Default config */
-	sdio_cfg.val = 0;
-#endif
 
 	marlin_dev->sync_f.sdio_config = sdio_cfg.val;
 }
