@@ -115,6 +115,8 @@ static char *wcn_fw_path[WCN_FW_MAX_PATH_NUM] = {
 	"/lib/firmware/"		/* allwinner r328... */
 };
 #define WCN_FW_NAME	"wcnmodem.bin"
+/* Tried first: the layout Armbian and the vendor images use. */
+#define WCN_FW_NAME_SUBDIR	"uwe5622/" WCN_FW_NAME
 #define GNSS_FW_NAME	"gnssmodem.bin"
 
 #ifndef REG_PMU_APB_XTL_WAIT_CNT0
@@ -1006,6 +1008,12 @@ OUT:
 	return ret;
 }
 
+/*
+ * priv owns the image: a struct firmware when is_from_fs, otherwise a
+ * vmalloc() buffer, or NULL when the image is not ours to free (the
+ * persistent copy in marlin_dev->firmware, built-in hex arrays).
+ * data may point past the start of the image (8-byte function mask).
+ */
 struct marlin_firmware {
 	const u8 *data;
 	size_t size;
@@ -1038,10 +1046,6 @@ static int marlin_request_firmware(struct marlin_firmware **mfirmware_p)
 #ifdef CONFIG_WCN_PARSE_DTS
 	marlin_dev->is_btwf_in_sysfs = 1;
 #endif
-#ifdef CONFIG_AW_BOARD
-	marlin_dev->is_btwf_in_sysfs = 1;
-#endif
-
 #ifdef CONFIG_WCN_DOWNLOAD_FIRMWARE_FROM_HEX
 
 	/* Some customer (amlogic) download fw from /fw/wcnmodem.bin.hex */
@@ -1049,7 +1053,7 @@ static int marlin_request_firmware(struct marlin_firmware **mfirmware_p)
 	mfirmware->data = firmware_hex_buf;
 	mfirmware->size = FIRMWARE_HEX_SIZE;
 	mfirmware->is_from_fs = 0;
-	mfirmware->priv = firmware_hex_buf;
+	mfirmware->priv = NULL;
 
 #else /* CONFIG_WCN_DOWNLOAD_FIRMWARE_FROM_HEX */
 
@@ -1058,34 +1062,51 @@ static int marlin_request_firmware(struct marlin_firmware **mfirmware_p)
 		 * If first power on, download from partition,
 		 * else download from backup firmware.
 		 */
-		if (marlin_dev->first_power_on_flag == 1) {
-			WCN_INFO("%s from %s%s start!\n", __func__,
-				 wcn_fw_path[0], WCN_FW_NAME);
-			ret = request_firmware(&firmware, WCN_FW_NAME, NULL);
-			if (ret < 0) {
-				WCN_ERR("%s not find %s errno:(%d)(ignore!!)\n",
-					__func__, WCN_FW_NAME, ret);
-				marlin_dev->is_btwf_in_sysfs = 1;
+		/*
+		 * First power-up (also after a CP2 reset): load the image
+		 * through the firmware loader (/lib/firmware) and keep a copy,
+		 * so later power-ups need no filesystem access.
+		 */
+		if (marlin_dev->first_power_on_flag == 1 ||
+		    !marlin_dev->firmware.data) {
+			const char *name = WCN_FW_NAME_SUBDIR;
 
+			ret = firmware_request_nowarn(&firmware, name, NULL);
+			if (ret < 0) {
+				name = WCN_FW_NAME;
+				ret = request_firmware(&firmware, name, NULL);
+			}
+			if (ret < 0) {
+				WCN_ERR("%s: neither %s nor %s found (%d)\n",
+					__func__, WCN_FW_NAME_SUBDIR,
+					WCN_FW_NAME, ret);
+				kfree(mfirmware);
 				return ret;
 			}
+			WCN_INFO("%s: loaded %s (%zu bytes)\n", __func__,
+				 name, firmware->size);
+
+			vfree(marlin_dev->firmware.data);
+			marlin_dev->firmware.data = vmalloc(firmware->size);
+			if (!marlin_dev->firmware.data) {
+				WCN_ERR("%s: no memory for the firmware copy\n",
+					__func__);
+				marlin_dev->firmware.size = 0;
+				release_firmware(firmware);
+				kfree(mfirmware);
+				return -ENOMEM;
+			}
+			memcpy(marlin_dev->firmware.data, firmware->data,
+			       firmware->size);
+			marlin_dev->firmware.size = firmware->size;
 
 			mfirmware->priv = (void *)firmware;
 			mfirmware->data = firmware->data;
 			mfirmware->size = firmware->size;
 			mfirmware->is_from_fs = 1;
-			marlin_dev->firmware.size = firmware->size;
-			marlin_dev->firmware.data = vmalloc(firmware->size);
-			if (!marlin_dev->firmware.data) {
-				WCN_INFO("%s malloc backup error!\n", __func__);
-				return -1;
-			}
-
-			memcpy(marlin_dev->firmware.data, firmware->data,
-			       firmware->size);
 		} else {
 			WCN_INFO("marlin %s from backup start!\n", __func__);
-			mfirmware->priv = (void *)(&marlin_dev->firmware);
+			mfirmware->priv = NULL;	/* the copy stays */
 			mfirmware->data = marlin_dev->firmware.data;
 			mfirmware->size = marlin_dev->firmware.size;
 			mfirmware->is_from_fs = 0;
@@ -1293,10 +1314,15 @@ static int marlin_firmware_write(struct marlin_firmware *mfirmware)
 static void marlin_release_firmware(struct marlin_firmware *mfirmware)
 {
 	if (mfirmware) {
+		/*
+		 * Free what priv owns, never data: data can point into the
+		 * persistent copy (freeing it broke the next power-up) or 8
+		 * bytes past the start of the buffer.
+		 */
 		if (mfirmware->is_from_fs)
 			release_firmware(mfirmware->priv);
 		else
-			vfree(mfirmware->data);
+			vfree(mfirmware->priv);
 		kfree(mfirmware);
 	}
 }
@@ -3192,7 +3218,7 @@ static int wcn_usb_fdl_download(void)
 	firmware->data = fdl_hex_buf;
 	firmware->size = FDL_HEX_SIZE;
 	firmware->is_from_fs = 0;
-	firmware->priv = fdl_hex_buf;
+	firmware->priv = NULL;
 
 	ret = marlin_firmware_parse_image(firmware);
 	if (ret) {

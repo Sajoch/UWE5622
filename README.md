@@ -10,7 +10,7 @@ board. A manual tool adds the WiFi wiring to Debian's device tree.
 
 | Path | What |
 |---|---|
-| `driver/` | Driver source, imported unmodified from [armbian/uwe5622](https://github.com/armbian/uwe5622) (see `driver/UPSTREAM`) |
+| `driver/` | Driver source, imported from [armbian/uwe5622](https://github.com/armbian/uwe5622) (see `driver/UPSTREAM`), with the changes listed below |
 | `build/` | `build.sh` (cross-compile + package for one Debian kernel), example `Dockerfile` |
 | `board/` | Files installed on the board: systemd units, kernel hook, test script, manual dtb patcher |
 
@@ -189,9 +189,13 @@ overlay/mkoverlay.sh /usr/lib/linux-image-<kver>/allwinner/sun50i-h618-orangepi-
   ([armbian/uwe5622#28](https://github.com/armbian/uwe5622/issues/28))
 - `/usr/sbin/uwe5622-test`: the baseline test, see below
 
-Firmware isn't packaged. The driver reads the files the vendor image already
-has: `/lib/firmware/uwe5622/wcnmodem.bin`, `wifi_2355b001_1ant.ini`, and
-`/lib/firmware/bt_configure_{pskey,rf}.ini`.
+Firmware isn't packaged. The driver loads the files the vendor image already
+has, through the kernel's firmware loader (`request_firmware()`), trying
+`/lib/firmware/uwe5622/<name>` first, then `/lib/firmware/<name>`:
+
+- `wcnmodem.bin`
+- `wifi_2355b001_1ant.ini`
+- `bt_configure_pskey.ini` and `bt_configure_rf.ini`
 
 ### Install (while still running the vendor kernel)
 
@@ -274,9 +278,12 @@ reconnects the link, so run it from the UART console.
 0. **Baseline** (this): unmodified upstream driver, reproducible build,
    packaging, dtb, test script.
 1. **Remove vendor dependencies:**
-   - MAC address from the device tree / SoC serial ID instead of `sunxi_addr`
+   - ~~load firmware from standard paths~~: done. `wcnmodem.bin` and the WiFi
+     `.ini` now go through `request_firmware()`, and the image is kept in RAM
+     for later power-ups. This also fixes a free of that RAM copy that broke
+     the next power-up.
    - bind as a proper `sdio_driver` instead of a self-registered platform device
-   - load firmware from standard paths
+   - (MAC address from the SoC serial ID: dropped, the chip's own address is fine)
 2. **Remove dead code:** other chips and buses (USB, PCIe, GNSS), procfs
    debug, platform `#ifdef`s. Put kernel-version compatibility in one place.
    Build clean with `-Werror`.

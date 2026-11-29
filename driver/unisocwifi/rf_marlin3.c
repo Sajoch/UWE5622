@@ -9,6 +9,7 @@
 #include <linux/slab.h>
 #include <linux/printk.h>
 #include <linux/vmalloc.h>
+#include <linux/firmware.h>
 #include <linux/kdev_t.h>
 #include <linux/proc_fs.h>
 #include "rf_marlin3.h"
@@ -18,12 +19,6 @@
 #include <marlin_platform.h>
 
 #include "sprdwl.h"
-
-#ifdef CUSTOMIZE_WIFI_CFG_PATH
-#define WIFI_BOARD_CFG_PATH CUSTOMIZE_WIFI_CFG_PATH
-#else
-#define WIFI_BOARD_CFG_PATH "/lib/firmware"
-#endif
 
 #define CF_TAB(NAME, MEM_OFFSET, TYPE) \
 	{ NAME, (size_t)(&(((struct wifi_conf_t *)(0))->MEM_OFFSET)), TYPE}
@@ -400,55 +395,44 @@ static int wifi_nvm_buf_operate(char *pBuf, int file_len, void *p_data)
 	return 0;
 }
 
-static int wifi_nvm_parse(const char *path, void *p_data)
+/*
+ * Load the board configuration through the firmware loader:
+ * /lib/firmware/uwe5622/<name> (Armbian / vendor layout), then
+ * /lib/firmware/<name>.
+ */
+static int wifi_nvm_parse(const char *name, void *p_data)
 {
-	unsigned char *p_buf = NULL;
-	unsigned int read_len, buffer_len;
-	struct file *file;
-	char *buffer = NULL;
-	loff_t file_size = 0;
-	loff_t offset = 0;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
-	loff_t file_offset = 0;
-#endif
-	int ret = 0;
+	const struct firmware *fw;
+	char subdir_name[64];
+	char *buffer;
+	int ret;
 
-	file = wcn_filp_open(path, O_RDONLY, 0);
-	if (IS_ERR(file)) {
-		pr_err("open file %s error\n", path);
-		return -1;
+	snprintf(subdir_name, sizeof(subdir_name), "uwe5622/%s", name);
+	ret = firmware_request_nowarn(&fw, subdir_name, NULL);
+	if (ret) {
+		ret = request_firmware(&fw, name, NULL);
+		if (ret) {
+			wl_err("%s: neither %s nor %s found (%d)\n",
+			       __func__, subdir_name, name, ret);
+			return -1;
+		}
+	} else {
+		name = subdir_name;
 	}
 
-	file_size = vfs_llseek(file, 0, SEEK_END);
-	buffer_len = 0;
-	buffer = vmalloc(file_size);
-	p_buf = buffer;
+	/* The parser works on a writable buffer; fw->data is const. */
+	buffer = vmalloc(fw->size);
 	if (!buffer) {
-		fput(file);
+		release_firmware(fw);
 		wl_err("no memory\n");
 		return -1;
 	}
+	memcpy(buffer, fw->data, fw->size);
 
-	do {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
-		read_len = kernel_read(file, p_buf, file_size, &file_offset);
-#else
-		read_len = kernel_read(file, offset, p_buf, file_size);
-#endif
-		if (read_len > 0) {
-			buffer_len += read_len;
-			file_size -= read_len;
-			p_buf += read_len;
-			offset += read_len;
-		}
-	} while ((read_len > 0) && (file_size > 0));
-
-	fput(file);
-
-	wl_info("%s read %s data_len:0x%x\n", __func__, path, buffer_len);
-	ret = wifi_nvm_buf_operate(buffer, buffer_len, p_data);
+	wl_info("%s: loaded %s (%zu bytes)\n", __func__, name, fw->size);
+	ret = wifi_nvm_buf_operate(buffer, fw->size, p_data);
 	vfree(buffer);
-	wl_info("%s(), ok!\n", __func__);
+	release_firmware(fw);
 	return ret;
 }
 
@@ -456,19 +440,7 @@ int get_wifi_config_param(struct wifi_conf_t *p)
 {
 	int ant = 0;
 	int chipid = 0;
-	char path_buf[256] = {0};
 	char conf_name[32] = {0};
-	size_t len;
-
-	len = strlen(WIFI_BOARD_CFG_PATH);
-	if (len > sizeof(path_buf) - sizeof(conf_name)) {
-		wl_err("WIFI_BOARD_CFG_PATH is too long: %s\n", WIFI_BOARD_CFG_PATH);
-		return -1;
-	}
-
-	strcpy(path_buf, WIFI_BOARD_CFG_PATH);
-	if (path_buf[len - 1] != '/')
-		path_buf[len] = '/';
 
 	ant = marlin_get_ant_num();
 	if (ant < 0) {
@@ -482,9 +454,6 @@ int get_wifi_config_param(struct wifi_conf_t *p)
 		return -1;
 	}
 
-	sprintf(conf_name, "wifi_%8x_%dant.ini", chipid, ant);
-	strcat(path_buf, conf_name);
-
-	pr_info("wifi ini path = %s\n", path_buf);
-	return wifi_nvm_parse(path_buf, (void *)p);
+	snprintf(conf_name, sizeof(conf_name), "wifi_%8x_%dant.ini", chipid, ant);
+	return wifi_nvm_parse(conf_name, (void *)p);
 }
