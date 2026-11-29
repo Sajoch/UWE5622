@@ -429,7 +429,7 @@ static int wifi_nvm_parse(const char *name, void *p_data)
 	}
 	memcpy(buffer, fw->data, fw->size);
 
-	wl_info("%s: loaded %s (%zu bytes)\n", __func__, name, fw->size);
+	pr_info("sprdwl:%s: loaded %s (%zu bytes)\n", __func__, name, fw->size);
 	ret = wifi_nvm_buf_operate(buffer, fw->size, p_data);
 	vfree(buffer);
 	release_firmware(fw);
