@@ -643,11 +643,7 @@ static char *sdiohal_firmware_data(unsigned long int imag_size)
 
 	data = buffer;
 	do {
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
 		read_len = kernel_read(file, (void *)buffer, size, &pos);
-#else
-		read_len = kernel_read(file, pos, buffer, size);
-#endif
 		if (read_len > 0) {
 			size -= read_len;
 			buffer += read_len;

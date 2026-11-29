@@ -208,15 +208,6 @@ void qos_init(struct tx_t *qos);
 unsigned int qos_match_q(void *skb, int data_offset);
 void qos_enable(int flag);
 unsigned int pkt_get_prio(void *skb, int data_offset, unsigned char *tos);
-#if 0
-void qos_deinit(struct tx_t *qos);
-void qos_sched_tx_most(struct tx_t *qos, struct qos_list **data_list);
-void qos_set_dscp2up_table(unsigned char *dscp2up_table,
-			   struct qos_capab_info *qos_map_ie);
-struct qos_capab_info *qos_parse_capab_info(void *buf, int buflen, uint key);
-void qos_sched(struct tx_t *qos, struct qos_list **q, int *num);
-int qos_fq_ratio(struct tx_t *qos);
-#endif
 int get_list_num(struct list_head *list);
 unsigned int tid_map_to_qosindex(unsigned char tid);
 unsigned int get_tid_qosindex(void *skb, int data_offset, unsigned char *tid, unsigned char *tos);
@@ -231,11 +222,7 @@ void remove_wmmac_ts_info(u8 tsid);
 void update_admitted_time(struct sprdwl_priv *priv, u8 tsid, u16 medium_time, bool increase);
 u16 get_wmmac_admitted_time(u8 tsid);
 void reset_wmmac_parameters(struct sprdwl_priv *priv);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 void update_wmmac_edcaftime_timeout(struct timer_list *t);
-#else
-void update_wmmac_edcaftime_timeout(unsigned long data);
-#endif
 void update_wmmac_vo_timeout(unsigned long data);
 void update_wmmac_vi_timeout(unsigned long data);
 unsigned int change_priority_if(struct sprdwl_priv *priv, unsigned char *tid, unsigned char *tos, u16 len);

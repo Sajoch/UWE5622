@@ -23,11 +23,7 @@
 #include "qos.h"
 #include "debug.h"
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 static void ba_reorder_timeout(struct timer_list *t);
-#else
-static void ba_reorder_timeout(unsigned long data);
-#endif
 
 static inline unsigned int get_index_size(unsigned int size)
 {
@@ -465,13 +461,7 @@ static inline void init_ba_node(struct sprdwl_rx_ba_entry *ba_entry,
 	ba_node->ba_entry = ba_entry;
 
 	/* Init reorder timer */
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	timer_setup(&ba_node->reorder_timer, ba_reorder_timeout, 0);
-#else
-	init_timer(&ba_node->reorder_timer);
-	ba_node->reorder_timer.data = (unsigned long)ba_node;
-	ba_node->reorder_timer.function = ba_reorder_timeout;
-#endif
 }
 
 static inline bool is_same_ba(struct rx_ba_node *ba_node,
@@ -666,44 +656,6 @@ static void wlan_delba_event(struct sprdwl_rx_ba_entry *ba_entry,
 	ba_entry->current_ba_node = NULL;
 }
 
-#if 0
-static void wlan_bar_event(struct sprdwl_rx_ba_entry *ba_entry,
-			   struct sprdwl_event_ba *ba_event)
-{
-	struct rx_ba_node *ba_node = NULL;
-	struct rx_ba_node_desc *ba_node_desc = NULL;
-
-	wl_info("enter %s\n", __func__);
-	ba_node = find_ba_node(ba_entry,
-			       ba_event->sta_lut_index, ba_event->tid);
-	if (!ba_node) {
-		wl_err("%s: NOT FOUND sta_lut_index: %d, tid: %d\n",
-		       __func__, ba_event->sta_lut_index, ba_event->tid);
-		return;
-	}
-
-	spin_lock_bh(&ba_node->ba_node_lock);
-	if (ba_node->active) {
-		ba_node_desc = ba_node->rx_ba;
-		if (!seqno_leq(ba_event->win_param.win_start,
-			       ba_node_desc->win_start)) {
-			bar_send_ba_buffer(ba_entry, ba_node_desc,
-					   ba_event->win_param.win_start);
-			mod_reorder_timer(ba_node);
-		}
-
-		wl_info("%s:(active:%d, tid:%d)\n",
-			__func__, ba_node->active, ba_node->tid);
-		wl_info("%s:(win_size:%d, win_start:%d, win_tail:%d)\n",
-			__func__, ba_node_desc->win_size,
-			ba_node_desc->win_start, ba_node_desc->win_tail);
-	} else {
-		wl_err("%s: BA SESSION IS NO ACTIVE sta_lut_index: %d, tid: %d\n",
-		       __func__, ba_event->sta_lut_index, ba_event->tid);
-	}
-	spin_unlock_bh(&ba_node->ba_node_lock);
-}
-#endif
 
 static void send_addba_rsp(struct sprdwl_rx_ba_entry *ba_entry,
 			   unsigned char tid, unsigned char sta_lut_index,
@@ -790,11 +742,6 @@ static int wlan_addba_event(struct sprdwl_rx_ba_entry *ba_entry,
 	if (likely(!ba_node->active)) {
 		set_ba_node_desc(ba_node->rx_ba, win_start, win_size,
 				 INDEX_SIZE_MASK(index_size));
-#if 0
-		ba_node->active = 1;
-		wl_debug("%s:(active:%d, tid:%d)\n",
-			 __func__, ba_node->active, ba_node->tid);
-#endif
 	} else {
 		/* Should never happen */
 		wl_err("%s: BA SESSION IS ACTIVE sta_lut_index: %d, tid: %d\n",
@@ -918,18 +865,12 @@ get_first_seqno_in_buff(struct rx_ba_node_desc *ba_node_desc)
 	return seqno;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 static void ba_reorder_timeout(struct timer_list *t)
 {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)
 	struct rx_ba_node *ba_node = timer_container_of(ba_node, t, reorder_timer);
 #else
 	struct rx_ba_node *ba_node = from_timer(ba_node, t, reorder_timer);
-#endif
-#else
-static void ba_reorder_timeout(unsigned long data)
-{
-	struct rx_ba_node *ba_node = (struct rx_ba_node *)data;
 #endif
 	struct sprdwl_rx_ba_entry *ba_entry = ba_node->ba_entry;
 	struct rx_ba_node_desc *ba_node_desc = ba_node->rx_ba;

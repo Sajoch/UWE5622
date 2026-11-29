@@ -105,13 +105,8 @@ static int sprdwl_cmd_set_psm_cap(struct sprdwl_vif *vif)
 	return ret;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
 static int sprdwl_npi_pre_doit(const struct genl_split_ops *ops,
 			       struct sk_buff *skb, struct genl_info *info)
-#else
-static int sprdwl_npi_pre_doit(const struct genl_ops *ops,
-			       struct sk_buff *skb, struct genl_info *info)
-#endif
 {
 	struct net_device *ndev;
 	struct sprdwl_vif *vif;
@@ -141,13 +136,8 @@ static int sprdwl_npi_pre_doit(const struct genl_ops *ops,
 	return 0;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
 static void sprdwl_npi_post_doit(const struct genl_split_ops *ops,
 				 struct sk_buff *skb, struct genl_info *info)
-#else
-static void sprdwl_npi_post_doit(const struct genl_ops *ops,
-				 struct sk_buff *skb, struct genl_info *info)
-#endif
 {
 	if (info->user_ptr[0])
 		dev_put(info->user_ptr[0]);
@@ -180,10 +170,8 @@ static int sprdwl_nl_npi_handler(struct sk_buff *skb_2, struct genl_info *info)
 	unsigned char *s_buf = NULL, *r_buf = NULL;
 	unsigned char dbgstr[64] = { 0 };
 	int err = -100, ret = 0;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	const char *id_name = NULL;
 	unsigned char status = 0;
-#endif
 
 	ndev = info->user_ptr[0];
 	vif = netdev_priv(ndev);
@@ -222,7 +210,6 @@ static int sprdwl_nl_npi_handler(struct sk_buff *skb_2, struct genl_info *info)
 	hdr = (struct sprdwl_npi_cmd_hdr *)s_buf;
 	wl_err("%s type is %d, subtype %d\n", dbgstr, hdr->type, hdr->subtype);
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	if (hdr->subtype == SPRDWL_NPI_CMD_GET_CHIPID) {
 		id_name = wcn_get_chip_name();
 		sprintf(r_buf, "%d", status);
@@ -236,13 +223,6 @@ static int sprdwl_nl_npi_handler(struct sk_buff *skb_2, struct genl_info *info)
 		hdr = (struct sprdwl_npi_cmd_hdr *)r_buf;
 		wl_err("%s type is %d, subtype %d\n", dbgstr, hdr->type, hdr->subtype);
 	}
-#else
-	sprdwl_npi_send_recv(priv, vif->ctx_id, s_buf, s_len, r_buf, &r_len);
-
-	sprintf(dbgstr, "[iwnpi][RECV][%d]:", r_len);
-	hdr = (struct sprdwl_npi_cmd_hdr *)r_buf;
-	wl_err("%s type is %d, subtype %d\n", dbgstr, hdr->type, hdr->subtype);
-#endif
 
 	ret = sprdwl_nl_send_generic(info, SPRDWL_NL_ATTR_CP2AP,
 				     SPRDWL_NL_CMD_NPI, r_len, r_buf);
@@ -286,20 +266,12 @@ static struct nla_policy __maybe_unused sprdwl_genl_policy[SPRDWL_NL_ATTR_MAX + 
 static struct genl_ops sprdwl_nl_ops[] = {
 	{
 		.cmd = SPRDWL_NL_CMD_NPI,
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 3, 0))
 //		.policy = sprdwl_genl_policy,
-#else
-		.policy = sprdwl_genl_policy,
-#endif
 		.doit = sprdwl_nl_npi_handler,
 	},
 	{
 		.cmd = SPRDWL_NL_CMD_GET_INFO,
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 3, 0))
 //		.policy = sprdwl_genl_policy,
-#else
-		.policy = sprdwl_genl_policy,
-#endif
 		.doit = sprdwl_nl_get_info_handler,
 	}
 };
@@ -312,11 +284,9 @@ static struct genl_family sprdwl_nl_genl_family = {
 	.maxattr = SPRDWL_NL_ATTR_MAX,
 	.pre_doit = sprdwl_npi_pre_doit,
 	.post_doit = sprdwl_npi_post_doit,
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	.module = THIS_MODULE,
 	.n_ops = ARRAY_SIZE(sprdwl_nl_ops),
 	.ops = sprdwl_nl_ops,
-#endif
 };
 
 static int sprdwl_nl_send_generic(struct genl_info *info, u8 attr,
@@ -350,23 +320,10 @@ err_put:
 
 void sprdwl_init_npi(void)
 {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	int ret = genl_register_family(&sprdwl_nl_genl_family);
 
 	if (ret)
 		wl_err("genl_register_family error: %d\n", ret);
-#else
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 13, 0)
-	int ret = genl_register_family_with_ops(&sprdwl_nl_genl_family,
-						sprdwl_nl_ops);
-#else
-	int ret = genl_register_family_with_ops(&sprdwl_nl_genl_family,
-						sprdwl_nl_ops,
-						ARRAY_SIZE(sprdwl_nl_ops));
-#endif
-	if (ret)
-		wl_err("genl_register_family_with_ops error: %d\n", ret);
-#endif
 }
 
 void sprdwl_deinit_npi(void)

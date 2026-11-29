@@ -69,24 +69,16 @@ MODULE_PARM_DESC(tcp_ack_drop_cnt,
 		 "Send one held-back ACK per this many (1-99, default 24)");
 
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 static void sprdwl_tcp_ack_timeout(struct timer_list *t)
-#else
-static void sprdwl_tcp_ack_timeout(unsigned long data)
-#endif
 {
 	struct sprdwl_tcp_ack_info *ack_info;
 	struct sprdwl_msg_buf *msg;
 	struct sprdwl_tcp_ack_manage *ack_m = NULL;
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)
 	ack_info = (struct sprdwl_tcp_ack_info *)timer_container_of(ack_info, t, timer);
 #else
 	ack_info = (struct sprdwl_tcp_ack_info *)from_timer(ack_info, t, timer);
-#endif
-#else
-	ack_info = (struct sprdwl_tcp_ack_info *)data;
 #endif
 	ack_m = container_of(ack_info, struct sprdwl_tcp_ack_manage,
 			     ack_info[ack_info->ack_info_num]);
@@ -128,12 +120,7 @@ void sprdwl_tcp_ack_init(struct sprdwl_priv *priv)
 		seqlock_init(&ack_info->seqlock);
 		ack_info->last_time = jiffies;
 		ack_info->timeout = msecs_to_jiffies(SPRDWL_ACK_OLD_TIME);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 		timer_setup(&ack_info->timer, sprdwl_tcp_ack_timeout, 0);
-#else
-		setup_timer(&ack_info->timer, sprdwl_tcp_ack_timeout,
-			    (unsigned long)ack_info);
-#endif
 	}
 
 	atomic_set(&ack_m->enable, tcp_ack_drop_enable);

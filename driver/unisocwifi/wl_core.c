@@ -213,13 +213,8 @@ void sprdwl_event_tdls_flow_count(struct sprdwl_vif *vif, u8 *data, u16 len)
 			peer_info->timer, peer_info->da);
 
 		kt = ktime_get();
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 		intf->tdls_flow_count[i].start_mstime =
 			(u32)(div_u64(kt, NSEC_PER_MSEC));
-#else
-		intf->tdls_flow_count[i].start_mstime =
-			(u32)(div_u64(kt.tv64, NSEC_PER_MSEC));
-#endif
 		intf->tdls_flow_count[i].timer =
 			peer_info->timer;
 		wl_info("%s,%d, tdls_id=%d,start_time:%u\n",
@@ -249,11 +244,7 @@ count_it:
 	if (new_threshold != 0)
 		intf->tdls_flow_count[i].threshold = new_threshold;
 	kt = ktime_get();
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	msec = (u32)(div_u64(kt, NSEC_PER_MSEC));
-#else
-	msec = (u32)(div_u64(kt.tv64, NSEC_PER_MSEC));
-#endif
 	elapsed_time =
 		(msec - intf->tdls_flow_count[i].start_mstime) / MSEC_PER_SEC;
 	unit_time = elapsed_time / intf->tdls_flow_count[i].timer;
@@ -564,11 +555,7 @@ static int wifi_exception_event(void)
 static void sprdwl_reprobe(struct work_struct *work)
 {
 	/* device_reprobe() does not report a failed probe. device_is_bound() is exported since Linux 6.12. */
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
 	if (device_reprobe(sprdwl_dev) || !device_is_bound(sprdwl_dev))
-#else
-	if (device_reprobe(sprdwl_dev) || !sprdwl_dev->driver)
-#endif
 		wl_err("cp2 reset: probing again failed\n");
 }
 
@@ -704,11 +691,7 @@ err:
 	return ret;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
 static void sprdwl_remove(struct platform_device *pdev)
-#else
-static int sprdwl_remove(struct platform_device *pdev)
-#endif
 {
 	struct sprdwl_intf *intf = platform_get_drvdata(pdev);
 	struct sprdwl_priv *priv = intf->priv;
@@ -725,9 +708,6 @@ static int sprdwl_remove(struct platform_device *pdev)
 	stop_marlin(MARLIN_WIFI);
 	wl_info("%s\n", __func__);
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 12, 0)
-	return 0;
-#endif
 }
 
 static const struct of_device_id sprdwl_of_match[] = {

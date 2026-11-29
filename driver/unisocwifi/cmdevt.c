@@ -270,11 +270,7 @@ static void sprdwl_cmd_set(struct sprdwl_cmd_hdr *hdr)
 	ktime_t kt;
 
 	kt = ktime_get();
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	msec = (u32)(div_u64(kt, NSEC_PER_MSEC));
-#else
-	msec = (u32)(div_u64(kt.tv64, NSEC_PER_MSEC));
-#endif
 	hdr->mstime = cpu_to_le32(msec);
 	spin_lock_bh(&cmd->lock);
 	kfree(cmd->data);
@@ -1728,32 +1724,6 @@ int sprdwl_cancel_remain_chan(struct sprdwl_priv *priv,
 
 	return sprdwl_cmd_send_recv(priv, msg, CMD_WAIT_TIMEOUT, NULL, NULL);
 }
-#if 0
-static int sprdwl_tx_data(struct sprdwl_priv *priv, u8 vif_ctx_id, u8 channel,
-			  u8 dont_wait_for_ack, u32 wait, u64 *cookie,
-			  const u8 *buf, size_t len)
-{
-	struct sprdwl_msg_buf *msg;
-	struct sprdwl_cmd_mgmt_tx *p;
-	u16 datalen = sizeof(*p) + len;
-
-	msg = sprdwl_cmd_getbuf(priv, datalen, vif_ctx_id,
-				SPRDWL_HEAD_RSP, WIFI_CMD_TX_MGMT);
-	if (!msg)
-		return -ENOMEM;
-	p = (struct sprdwl_cmd_mgmt_tx *)msg->data;
-
-	p->chan = channel;
-	p->dont_wait_for_ack = dont_wait_for_ack;
-	p->wait = cpu_to_le32(wait);
-	if (cookie)
-		p->cookie = cpu_to_le64(*cookie);
-	p->len = cpu_to_le16(len);
-	memcpy(p->value, buf, len);
-
-	return sprdwl_cmd_send_to_ic(priv, msg);
-}
-#endif
 
 int sprdwl_tx_mgmt(struct sprdwl_priv *priv, u8 vif_ctx_id, u8 channel,
 		   u8 dont_wait_for_ack, u32 wait, u64 cookie,
@@ -1855,11 +1825,7 @@ int sprdwl_tdls_mgmt(struct sprdwl_vif *vif, struct sk_buff *skb)
 
 	vif->ndev->stats.tx_bytes += skb->len;
 	vif->ndev->stats.tx_packets++;
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 7, 0)
-	vif->ndev->trans_start = jiffies;
-#else
 	netif_trans_update(vif->ndev);
-#endif
 	wl_hex_dump(L_DBG, "TX packet: ", DUMP_PREFIX_OFFSET,
 			     16, 1, skb->data, skb->len, 0);
 
@@ -2793,11 +2759,7 @@ static void sprdwl_event_epno_results(struct sprdwl_vif *vif, u8 *data, u16 data
 		return;
 	}
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 83)
 	skb = cfg80211_vendor_event_alloc(wiphy, &vif->wdev, data_len,
-#else
-	skb = cfg80211_vendor_event_alloc(wiphy, data_len,
-#endif
 					  SPRDWL_VENDOR_EVENT_EPNO_FOUND,
 					  GFP_KERNEL);
 	if (skb == NULL) {
@@ -2827,11 +2789,7 @@ static void sprdwl_event_epno_results(struct sprdwl_vif *vif, u8 *data, u16 data
 		sub_attr = nla_nest_start(skb, i);
 		if (sub_attr == NULL)
 			goto failed;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 7, 0)
 		nla_put_u64_64bit(skb, GSCAN_RESULTS_SCAN_RESULT_TIME_STAMP, msecs, 0);
-#else
-		nla_put_u64(skb, GSCAN_RESULTS_SCAN_RESULT_TIME_STAMP, msecs);
-#endif
 		nla_put(skb, GSCAN_RESULTS_SCAN_RESULT_BSSID, ETH_ALEN,
 			epno_results->results[i].bssid);
 		nla_put_u32(skb, GSCAN_RESULTS_SCAN_RESULT_CHANNEL,
@@ -3220,13 +3178,7 @@ static void sprdwl_event_chan_changed(struct sprdwl_vif *vif, u8 *data, u16 len)
 						NL80211_CHAN_HT20);
 		else
 			wl_err("%s, ch is null!\n", __func__);
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6,9, 0))
 		cfg80211_ch_switch_notify(vif->ndev, &chandef, 0);
-#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(5,19, 2))
-		cfg80211_ch_switch_notify(vif->ndev, &chandef, 0);
-#else
-		cfg80211_ch_switch_notify(vif->ndev, &chandef);
-#endif
 	}
 }
 

@@ -852,22 +852,14 @@ int sdiohal_rx_list_free(struct mbuf_t *mbuf_head,
 			data = mbuf_node->buf;
 			sdiohal_debug("%s, before put page addr:%p,count:%d\n",
 				__func__, virt_to_head_page(data),
-#if KERNEL_VERSION(4, 7, 0) <= LINUX_VERSION_CODE
 				atomic_read(
 					&virt_to_head_page(data)->_refcount));
-#else
-				atomic_read(&virt_to_head_page(data)->_count));
-#endif
 			put_page(virt_to_head_page(data));
 			/* After put_page, count will be subtracted 1. */
 			sdiohal_debug("%s, after put page addr:%p,count:%d\n",
 				__func__, virt_to_head_page(data),
-#if KERNEL_VERSION(4, 7, 0) <= LINUX_VERSION_CODE
 				atomic_read(
 					&virt_to_head_page(data)->_refcount));
-#else
-				atomic_read(&virt_to_head_page(data)->_count));
-#endif
 
 			mbuf_node->buf = NULL;
 		}
@@ -950,47 +942,25 @@ refill:
 		 * This would break get_page_unless_zero() users.
 		 */
 		atomic_add(SDIOHAL_PAGECNT_MAX_BIAS - 1,
-#if KERNEL_VERSION(4, 7, 0) <= LINUX_VERSION_CODE
 			   &frag_ctl->frag.page->_refcount);
-#else
-			   &frag_ctl->frag.page->_count);
-#endif
 		frag_ctl->pagecnt_bias = SDIOHAL_PAGECNT_MAX_BIAS;
 		frag_ctl->frag.offset = 0;
 	}
 
 	if (frag_ctl->frag.offset + fragsz > frag_ctl->frag.size) {
-#if KERNEL_VERSION(4, 7, 0) <= LINUX_VERSION_CODE
 		if (atomic_read(&frag_ctl->frag.page->_refcount) !=
 			frag_ctl->pagecnt_bias)
-#else
-		if (atomic_read(&frag_ctl->frag.page->_count) !=
-			frag_ctl->pagecnt_bias)
-#endif
 		{
 			if (!atomic_sub_and_test(frag_ctl->pagecnt_bias,
-#if KERNEL_VERSION(4, 7, 0) <= LINUX_VERSION_CODE
 				&frag_ctl->frag.page->_refcount))
-#else
-				&frag_ctl->frag.page->_count))
-#endif
 				goto refill;
 			/* OK, page count is 0, we can safely set it */
-#if KERNEL_VERSION(4, 7, 0) <= LINUX_VERSION_CODE
 			atomic_set(&frag_ctl->frag.page->_refcount,
 				   SDIOHAL_PAGECNT_MAX_BIAS);
-#else
-			atomic_set(&frag_ctl->frag.page->_count,
-				   SDIOHAL_PAGECNT_MAX_BIAS);
-#endif
 		} else {
 			atomic_add(SDIOHAL_PAGECNT_MAX_BIAS -
 				frag_ctl->pagecnt_bias,
-#if KERNEL_VERSION(4, 7, 0) <= LINUX_VERSION_CODE
 				&frag_ctl->frag.page->_refcount);
-#else
-				&frag_ctl->frag.page->_count);
-#endif
 		}
 		frag_ctl->pagecnt_bias = SDIOHAL_PAGECNT_MAX_BIAS;
 		frag_ctl->frag.offset = 0;
@@ -1070,11 +1040,7 @@ struct sdiohal_list_t *sdiohal_get_rx_mbuf_list(int num)
 	mbuf_temp = idle_list->mbuf_head;
 	for (i = 0; i < num; i++) {
 		mbuf_temp->buf = sdiohal_alloc_frag(MAX_MBUF_SIZE,
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
 			GFP_ATOMIC,
-#else
-			GFP_ATOMIC | __GFP_COLD,
-#endif
 			0, NULL);
 		if (!mbuf_temp->buf) {
 			sdiohal_rx_list_free(idle_list->mbuf_head,
@@ -1106,11 +1072,7 @@ void *sdiohal_get_rx_free_buf(unsigned int *alloc_size)
 	fragsz = SDIOHAL_32_BIT_RX_RECVBUF_LEN;
 #endif
 	p = sdiohal_alloc_frag(fragsz,
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
 			       GFP_ATOMIC,
-#else
-			       GFP_ATOMIC | __GFP_COLD,
-#endif
 			       1, alloc_size);
 
 	WARN_ON(((unsigned long int)p) % 64);

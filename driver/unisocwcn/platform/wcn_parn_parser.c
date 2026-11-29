@@ -66,11 +66,7 @@ static char *fgets(char *buf, int buf_len, struct file *fp)
 	int ret;
 	int i = 0;
 
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
 	ret = kernel_read(fp, (void *)buf, buf_len, &fp->f_pos);
-#else
-	ret = kernel_read(fp, fp->f_pos, buf, buf_len);
-#endif
 
 	if (ret <= 0)
 		return NULL;
@@ -153,13 +149,8 @@ static int prefixcmp(const char *str, const char *prefix)
 			return (unsigned char)*prefix - (unsigned char)*str;
 }
 
-#if KERNEL_VERSION(3, 19, 0) <= LINUX_VERSION_CODE
 static bool find_callback(struct dir_context *ctx, const char *name, int namlen,
 		     loff_t offset, u64 ino, unsigned int d_type)
-#else
-static int find_callback(void *ctx, const char *name, int namlen,
-		     loff_t offset, u64 ino, unsigned int d_type)
-#endif
 {
 	int tmp;
 

@@ -290,9 +290,17 @@ reconnects the link, so run it from the UART console.
      on top is the WiFi/BT/GNSS power state machine, which will be much
      smaller once the USB/PCIe/GNSS code is gone.
    - (MAC address from the SoC serial ID: dropped, the chip's own address is fine)
-2. **Remove dead code:** other chips and buses (USB, PCIe, GNSS), procfs
-   debug, platform `#ifdef`s. Put kernel-version compatibility in one place.
-   Build clean with `-Werror`.
+2. **Remove dead code:** in progress. Each step is verified to produce
+   byte-identical modules (or, where only line numbers move, the same
+   symbols and sizes). So far, 78,000 → 53,400 lines of C:
+   - ~~files the build doesn't use~~ (USB, PCIe, SIPC, GNSS, …, hex firmware)
+   - ~~the vendor's configuration `#ifdef`s~~, resolved to this board's
+     configuration; the Makefiles pass no `-D` flags any more
+   - ~~`#if 0` blocks and compatibility code for kernels older than 6.12~~.
+     **The driver now needs Linux 6.12 or newer** (Debian 13's kernel);
+     checks for newer kernels stay.
+   - next: procfs debug interfaces, unused functions, and building clean
+     with `-Werror`
 3. **Fix behaviour:** power save, interrupt-driven SDIO, recovery after a
    firmware crash, regulatory domain, based on the test results. Known so far:
    - closing the interface doesn't stop a running firmware scan, so the next

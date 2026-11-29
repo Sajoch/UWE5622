@@ -24,9 +24,7 @@
 #include <linux/seq_file.h>
 #include <linux/version.h>
 #include <linux/wait.h>
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
 #include <linux/sched/clock.h>
-#endif
 #include <wcn_bus.h>
 #include "wcn_glb.h"
 #include "wcn_log.h"
@@ -317,11 +315,7 @@ static const struct proc_ops mdbg_snap_shoot_seq_fops = {
 static int mdbg_proc_open(struct inode *inode, struct file *filp)
 {
 	struct mdbg_proc_entry *entry =
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5,19, 2))
 		(struct mdbg_proc_entry *)pde_data(inode);
-#else
-		(struct mdbg_proc_entry *)PDE_DATA(inode);
-#endif
 	filp->private_data = entry;
 
 	return 0;

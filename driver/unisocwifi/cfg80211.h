@@ -30,13 +30,6 @@
 #define timeval_to_ns ktime_to_ns
 #endif
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(3, 19, 0)
-#define NL80211_SCAN_FLAG_RANDOM_ADDR          (1<<3)
-
-#define NL80211_FEATURE_SUPPORTS_WMM_ADMISSION (1 << 26)
-#define NL80211_FEATURE_TDLS_CHANNEL_SWITCH    (1 << 28)
-#define NL80211_FEATURE_SCAN_RANDOM_MAC_ADDR   (1 << 29)
-#endif
 
 /* auth type */
 #define SPRDWL_AUTH_OPEN		0
@@ -47,10 +40,6 @@
 /* cipher suite */
 #define WLAN_CIPHER_SUITE_PMK           0x000FACFF
 /* AKM suite */
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0)
-#define WLAN_AKM_SUITE_FT_8021X		0x000FAC03
-#define WLAN_AKM_SUITE_FT_PSK		0x000FAC04
-#endif
 #define WLAN_AKM_SUITE_WAPI_CERT	0x00147201
 #define WLAN_AKM_SUITE_WAPI_PSK		0x00147202
 
@@ -150,12 +139,7 @@ struct unisoc_reg_rule {
 struct sprdwl_ieee80211_regdomain {
 	u32 n_reg_rules;
 	char alpha2[2];
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 15, 0) && \
-	LINUX_VERSION_CODE < KERNEL_VERSION(4, 18, 0))
-	struct ieee80211_reg_rule reg_rules[];
-#else
 	struct unisoc_reg_rule reg_rules[];
-#endif
 };
 
 /* WIFI_EVENT_CONNECT */
@@ -186,11 +170,7 @@ void sprdwl_put_vif(struct sprdwl_vif *vif);
 
 void sprdwl_report_softap(struct sprdwl_vif *vif, u8 is_connect, u8 *addr,
 			  u8 *req_ie, u16 req_ie_len);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 void sprdwl_scan_timeout(struct timer_list *t);
-#else
-void sprdwl_scan_timeout(unsigned long data);
-#endif
 void sprdwl_scan_done(struct sprdwl_vif *vif, bool abort);
 bool sprdwl_scan_retry_event(struct sprdwl_vif *vif, bool error);
 void sprdwl_sched_scan_done(struct sprdwl_vif *vif, bool abort);

@@ -15,11 +15,7 @@
 #endif
 
 #include <linux/version.h>
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
 #include <uapi/linux/sched/types.h>
-#else
-#include <linux/sched.h>
-#endif
 #include <wcn_bus.h>
 #include "../sleep/sdio_int.h"
 #include "../sleep/slp_mgr.h"

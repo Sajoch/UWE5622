@@ -234,11 +234,7 @@ static int sprdwl_start_xmit(struct sk_buff *skb, struct net_device *ndev)
 
 	vif->ndev->stats.tx_bytes += skb->len;
 	vif->ndev->stats.tx_packets++;
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 7, 0)
-	ndev->trans_start = jiffies;
-#else
 	netif_trans_update(vif->ndev);
-#endif
 	wl_hex_dump(L_DBG, "TX packet: ", DUMP_PREFIX_OFFSET,
 			     16, 1, skb->data, skb->len, 0);
 
@@ -302,11 +298,7 @@ static struct net_device_stats *sprdwl_get_stats(struct net_device *ndev)
 static void sprdwl_tx_timeout(struct net_device *ndev, unsigned int val)
 {
 	wl_ndev_log(L_DBG, ndev, "%s\n", __func__);
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 7, 0)
-	ndev->trans_start = jiffies;
-#else
 	netif_trans_update(ndev);
-#endif
 	netif_wake_queue(ndev);
 }
 
@@ -360,11 +352,7 @@ static int sprdwl_priv_cmd(struct net_device *ndev, struct ifreq *ifr)
 	if (!ifr->ifr_data)
 		return -EINVAL;
 #ifdef CONFIG_COMPAT
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 6, 0))
 	if (in_compat_syscall())
-#else
-	if (is_compat_task())
-#endif
 	{
 		struct compat_android_wifi_priv_cmd compat_priv_cmd;
 		if (copy_from_user(&compat_priv_cmd, ifr->ifr_data,
@@ -891,20 +879,12 @@ static int sprdwl_set_mac(struct net_device *dev, void *addr)
 		if (!is_zero_ether_addr(sa->sa_data)) {
 			vif->has_rand_mac = true;
 			memcpy(vif->random_mac, sa->sa_data, ETH_ALEN);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 17, 0)
 			dev_addr_set(dev, sa->sa_data);
-#else
-			memcpy(dev->dev_addr, sa->sa_data, ETH_ALEN);
-#endif
 		} else {
 			vif->has_rand_mac = false;
 			netdev_info(dev, "need clear random mac for sta/softap mode\n");
 			memset(vif->random_mac, 0, ETH_ALEN);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 17, 0)
 			dev_addr_set(dev, vif->mac);
-#else
-			memcpy(dev->dev_addr, vif->mac, ETH_ALEN);
-#endif
 		}
 	}
 	/*return success to pass vts test*/
@@ -1153,15 +1133,9 @@ void transfer_survey_info(struct sprdwl_vif *vif)
 	unsigned short total_beacon = 0;
 
 	list_for_each_entry(info, &vif->survey_info_list, survey_list) {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 7, 0)
 		freq = ieee80211_channel_to_frequency(info->chan,
 				info->chan <= CH_MAX_2G_CHANNEL ?
 				NL80211_BAND_2GHZ : NL80211_BAND_5GHZ);
-#else
-		freq = ieee80211_channel_to_frequency(info->chan,
-				info->chan <= CH_MAX_2G_CHANNEL ?
-				IEEE80211_BAND_2GHZ : IEEE80211_BAND_5GHZ);
-#endif
 		channel = ieee80211_get_channel(wiphy, freq);
 		if (channel) {
 			total_beacon = cal_total_beacon(vif, info);
@@ -1336,11 +1310,7 @@ static struct sprdwl_vif *sprdwl_register_netdev(struct sprdwl_priv *priv,
 	int ret;
 	u8 target_mac_addr[ETH_ALEN] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 17, 0))
 	ndev = alloc_netdev(sizeof(*vif), name, NET_NAME_UNKNOWN, ether_setup);
-#else
-	ndev = alloc_netdev(sizeof(*vif), name, ether_setup);
-#endif
 	if (!ndev) {
 		wl_err("%s failed to alloc net_device!\n", __func__);
 		return ERR_PTR(-ENOMEM);
@@ -1372,18 +1342,10 @@ static struct sprdwl_vif *sprdwl_register_netdev(struct sprdwl_priv *priv,
 		sprdwl_netdev_ops.ndo_set_rx_mode = sprdwl_set_multicast;
 	}
 	ndev->netdev_ops = &sprdwl_netdev_ops;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	ndev->priv_destructor = free_netdev;
-#else
-	ndev->destructor = free_netdev;
-#endif
 	ndev->needed_headroom = priv->skb_head_len;
 	ndev->watchdog_timeo = 2 * HZ;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)
 	ndev->features |= NETIF_F_CSUM_MASK;
-#else
-	ndev->features |= NETIF_F_ALL_CSUM;
-#endif
 	ndev->features |= NETIF_F_SG;
 	SET_NETDEV_DEV(ndev, wiphy_dev(priv->wiphy));
 

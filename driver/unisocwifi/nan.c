@@ -61,11 +61,7 @@ int sprdwl_event_nan(struct sprdwl_vif *vif, u8 *data, u16 len)
 	struct sk_buff *skb;
 
 	/* Alloc the skb for vendor event */
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 83)
 	skb = cfg80211_vendor_event_alloc(wiphy, &vif->wdev, NLMSG_HDRLEN + len,
-#else
-	skb = cfg80211_vendor_event_alloc(wiphy, NLMSG_HDRLEN + len,
-#endif
 					  SPRDWL_VENDOR_EVENT_NAN_INDEX,
 					  GFP_KERNEL);
 	if (!skb) {

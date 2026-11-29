@@ -20,22 +20,6 @@
 #include "sprdwl.h"
 
 unsigned int g_qos_enable;
-#if 0
-/*initial array of dscp map to priority
- *map array will be changed by qos remap
- */
-#define DSCP_MAX_VALUE 64
-const unsigned char default_dscp2priomap[DSCP_MAX_VALUE] = {
-	0, 0, 0, 0, 0, 0, 0, 0,
-	1, 0, 0, 0, 0, 0, 0, 0,
-	1, 0, 0, 0, 0, 0, 0, 0,
-	0, 0, 4, 0, 4, 0, 4, 0,
-	4, 0, 4, 0, 4, 0, 4, 0,
-	4, 0, 0, 0, 0, 0, 6, 0,
-	6, 0, 0, 0, 0, 0, 0, 0,
-	6, 0, 0, 0, 0, 0, 0, 0
-};
-#endif
 bool g_wmmac_available[NUM_AC] = {false, false, false, false};
 u32 g_wmmac_admittedtime[NUM_AC] = {0};
 u32 g_wmmac_usedtime[NUM_AC] = {0};
@@ -138,109 +122,6 @@ static const u8 up_to_ac[] = {
 	6	/*SPRDWL_AC_VO*/
 };
 
-#if 0
-/* up range from low to high with up value */
-static bool
-qos_up_table_set(u8 *dscp2up_table, u8 up, struct dscp_range *dscp_range)
-{
-	int i;
-
-	if (up > 7 || dscp_range->low > dscp_range->high ||
-		dscp_range->low >= DSCP_MAX_VALUE ||
-		dscp_range->high >= DSCP_MAX_VALUE) {
-		return false;
-	}
-
-	for (i = dscp_range->low; i <= dscp_range->high; i++)
-		dscp2up_table[i] = up_to_ac[up];
-
-	return true;
-}
-
-/* set user priority table */
-void qos_set_dscp2up_table(unsigned char *dscp2up_table,
-			   struct qos_capab_info *qos_map_ie)
-{
-	unsigned char len;
-	struct dscp_range dscp_range;
-	int i;
-	struct dscp_range *range;
-	unsigned char except_len;
-	u8 *except_ptr;
-	u8 *range_ptr;
-
-	if (dscp2up_table == NULL || qos_map_ie == NULL)
-		return;
-
-	/* length of QoS Map IE must be 16+n*2, n is number of exceptions */
-	if (qos_map_ie != NULL && qos_map_ie->id == DOT11_MNG_QOS_MAP_ID &&
-			qos_map_ie->len >= QOS_MAP_FIXED_LENGTH &&
-			(qos_map_ie->len % 2) == 0) {
-		except_ptr = (u8 *)qos_map_ie->qos_info;
-		len = qos_map_ie->len;
-		except_len = len - QOS_MAP_FIXED_LENGTH;
-		range_ptr = except_ptr + except_len;
-
-		/* fill in ranges */
-		for (i = 0; i < QOS_MAP_FIXED_LENGTH; i += 2) {
-			range = (struct dscp_range *)(&range_ptr[i]);
-
-			if (range->low == 255 && range->high == 255)
-				continue;
-			if (!qos_up_table_set(dscp2up_table, i / 2, range)) {
-				/* reset the table on failure */
-				memcpy(dscp2up_table, default_dscp2priomap,
-				       DSCP_MAX_VALUE);
-				return;
-			}
-		}
-
-		/* update exceptions */
-		for (i = 0; i < except_len; i += 2) {
-			struct dscp_exception *exception =
-				(struct dscp_exception *)(&except_ptr[i]);
-			unsigned char dscp = exception->dscp;
-			unsigned char up = exception->up;
-
-			dscp_range.high = dscp;
-			dscp_range.low = dscp;
-			/* exceptions with invalid dscp/up are ignored */
-			qos_up_table_set(dscp2up_table, up, &dscp_range);
-		}
-	}
-	wl_hex_dump(L_DBG, "qos up table: ", DUMP_PREFIX_OFFSET,
-			     16, 1, dscp2up_table, DSCP_MAX_VALUE, 0);
-}
-
-/*Todo*/
-int fq_table[5][4] = {
-	{0,  0,  0,  0},
-	{30,  0,  0,  0},
-	{30,  20,  0,  0},
-	{40,  25,  20,  0},
-	{40,  30,  20,  10}
-};
-
-/*Todo*/
-int wfq_table[5][4] = {
-	{0,  0,  0,  0},
-	{10, 0,  0,  0},
-	{20, 10, 0,  0},
-	{30, 20, 10, 0},
-	{40, 30, 20, 10}
-};
-
-/*Todo*/
-int fd_special_table[2][2] = {
-	{30, 10},
-	{30, 10}
-};
-
-/*time slot ratio based on WFA spec*/
-int fd_ratio_table[3] = {7, /*vo: 87%, vi:13%*/
-			      9, /*vi:90%, be:10%*/
-			      5};/*be:81%, bk:19%*/
-#endif
 void qos_enable(int flag)
 {
 	g_qos_enable = flag;
@@ -258,54 +139,7 @@ void qos_init(struct tx_t *tx_t_list)
 			atomic_set(&tx_t_list->q_list[i].p_list[j].l_num, 0);
 		}
 	}
-#if 0
-	if (tx_t_list->dscp2up_table == NULL) {
-		tx_t_list->dscp2up_table = kzalloc(DSCP_MAX_VALUE, GFP_KERNEL);
-		if (tx_t_list->dscp2up_table == NULL)
-			wl_err("%s malloc dscp2up_table fail\n", __func__);
-		else
-			memcpy(tx_t_list->dscp2up_table, default_dscp2priomap,
-			       DSCP_MAX_VALUE);
-	}
-#endif
 }
-#if 0
-void qos_deinit(struct tx_t *qos)
-{
-	if (qos->dscp2up_table != NULL) {
-		kfree(qos->dscp2up_table);
-		qos->dscp2up_table = NULL;
-	}
-}
-
-struct qos_capab_info *qos_parse_capab_info(void *buf, int buflen, uint key)
-{
-	struct qos_capab_info *capab_info;
-	int totlen;
-
-	capab_info = (struct qos_capab_info *)buf;
-	if (capab_info == NULL)
-		return NULL;
-
-	totlen = buflen;
-
-	/* find tagged parameter */
-	while (totlen >= TLV_HDR_LEN) {
-		int len = capab_info->len;
-
-		/* validate remaining totlen */
-		if ((capab_info->id == key) &&
-		   (totlen >= (int)(len + TLV_HDR_LEN)))
-			return capab_info;
-
-		capab_info = (struct qos_capab_info *)
-			((u8 *)capab_info + (len + TLV_HDR_LEN));
-		totlen -= (len + TLV_HDR_LEN);
-	}
-
-	return NULL;
-}
-#endif
 unsigned int qos_match_q(void *skb, int data_offset)
 {
 	int priority;
@@ -386,143 +220,6 @@ unsigned int get_tid_qosindex(void *skb, int data_offset, unsigned char *tid, un
 	/*return data_type as qos queue index*/
 	return tid_map_to_qosindex(*tid);
 }
-#if 0
-void qos_wfq(struct tx_t *qos)
-{
-	int t, i, j, weight, q[4] = {0}, list_num[4] = {0, 0, 0, 0};
-
-	for (i = 0, t = 0, weight = 0; i < 4; i++) {
-		for (j = 0; j < MAX_LUT_NUM; j++)
-			list_num[i] += get_list_num(&qos->q_list[i].p_list[j].head_list);
-		if (list_num[i] > 0) {
-			q[t] = i;
-			t++;
-		}
-	}
-	if (0 == t)
-		return;
-	for (i = 0; i < t; i++)
-		weight += wfq_table[t][i];
-	for (i = 0; i < t; i++)
-		qos->going[q[i]] = wfq_table[t][i] *
-				   list_num[i] / weight;
-}
-
-void qos_fq(struct tx_t *qos)
-{
-	int i, j, t, k, q[4] = {0}, list_num[4] = {0, 0, 0, 0};
-
-	for (i = 0, t = 0; i < 4; i++) {
-		for (j = 0; j < MAX_LUT_NUM; j++)
-			list_num[i] += get_list_num(&qos->q_list[i].p_list[j].head_list);
-		if (list_num[i] > 0) {
-			q[t] = i;
-			t++;
-		}
-	}
-	if (0 == t)
-		return;
-	/* vi & bk*/
-	if ((2 == t) && (1 == q[0]) && (2 == q[1])) {
-		qos->going[SPRDWL_AC_VI] = fd_special_table[0][0];
-		qos->going[SPRDWL_AC_BE] = fd_special_table[0][1];
-
-		if (list_num[SPRDWL_AC_VI] < qos->going[1])
-			qos->going[SPRDWL_AC_VI] =
-				list_num[SPRDWL_AC_VI];
-		if (list_num[SPRDWL_AC_BE] < qos->going[2])
-			qos->going[SPRDWL_AC_BE] =
-				list_num[SPRDWL_AC_BE];
-		return;
-	}
-	/*bk & be*/
-	if ((2 == t) && (2 == q[0]) && (3 == q[1])) {
-		qos->going[2] = fd_special_table[1][0];
-		qos->going[3] = fd_special_table[1][1];
-
-		if (list_num[SPRDWL_AC_BE] < qos->going[2])
-			qos->going[SPRDWL_AC_BE] =
-				list_num[SPRDWL_AC_BE];
-		if (list_num[SPRDWL_AC_BK] < qos->going[3])
-			qos->going[SPRDWL_AC_BK] =
-				list_num[SPRDWL_AC_BK];
-		return;
-	}
-
-	for (i = 0; i < t; i++) {
-		k = 0;
-		qos->going[q[i]] = fq_table[t][i];
-		if (list_num[q[i]]  < qos->going[q[i]]) {
-			k = list_num[q[i]];
-			qos->going[q[i]] = k;
-		}
-	}
-}
-
-/*get time slot ratio between higher priority stream and lower*/
-int qos_fq_ratio(struct tx_t *qos)
-{
-	int i, j, t, q[4] = {0};
-
-	for (i = 0, t = 0; i < 4; i++) {
-		for (j = 0; j < MAX_LUT_NUM; j++) {
-			if (!list_empty(&qos->q_list[i].p_list[j].head_list)) {
-				q[t] = i;
-				t++;
-				break;
-			}
-		}
-	}
-	if (0 == t)
-		return t;
-	/*vi & vo, two streams coexist based on WFA spec*/
-	if ((2 == t) && (0 == q[0]) && (1 == q[1])) {
-		qos->ratio = fd_ratio_table[0];
-		qos->ac_index = SPRDWL_AC_VO;
-		return t;
-	}
-	/* vi & be*/
-	if ((2 == t) && (1 == q[0]) && (2 == q[1])) {
-		qos->ratio = fd_ratio_table[1];
-		qos->ac_index = SPRDWL_AC_VI;
-		return t;
-	}
-	/*be & bk*/
-	if ((2 == t) && (2 == q[0]) && (3 == q[1])) {
-		qos->ratio = fd_ratio_table[2];
-		qos->ac_index = SPRDWL_AC_BE;
-		return t;
-	}
-	/*ac_index indicate which two qos streams coexist*/
-	qos->ac_index = SPRDWL_AC_MAX;
-	qos->ratio = 0;
-	return t;
-}
-
-void qos_sched(struct tx_t *qos, struct qos_list **q, int *num)
-{
-	int round, j;
-
-	if (0 == g_qos_enable) {
-		*q = &qos->q_list[SPRDWL_AC_BE];
-		for (j = 0; j < MAX_LUT_NUM; j++)
-			*num += get_list_num(&qos->q_list[SPRDWL_AC_BE].p_list[j].head_list);
-		return;
-	}
-
-	for (round = 0;  round < 4; round++) {
-		if ((SPRDWL_AC_VO == qos->index) &&
-			(0 == qos->going[SPRDWL_AC_VO]))
-			/*qos_fq(qos);*/
-			qos_wfq(qos);
-		if (qos->going[qos->index] > 0)
-			break;
-		qos->index = INCR_RING_BUFF_INDX(qos->index, 4);
-	}
-	*q = &qos->q_list[qos->index];
-	*num = qos->going[qos->index];
-}
-#endif
 int get_list_num(struct list_head *list)
 {
 	int num = 0;
@@ -547,12 +244,7 @@ void wmm_ac_init(struct sprdwl_priv *priv)
 		g_wmmac_admittedtime[ac] = 0;
 	}
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	timer_setup(&priv->wmmac.wmmac_edcaf_timer, update_wmmac_edcaftime_timeout, 0);
-#else
-	setup_timer(&priv->wmmac.wmmac_edcaf_timer, update_wmmac_edcaftime_timeout,
-		    (unsigned long)priv);
-#endif
 	memset(&priv->wmmac.ac[0], 0, 4*sizeof(struct wmm_ac_params));
 }
 void reset_wmmac_parameters(struct sprdwl_priv *priv)
@@ -702,18 +394,12 @@ void update_admitted_time(struct sprdwl_priv *priv, u8 tsid, u16 medium_time, bo
 
 	g_wmmac_available[ac] = (g_wmmac_usedtime[ac] < g_wmmac_admittedtime[ac]);
 }
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 void update_wmmac_edcaftime_timeout(struct timer_list *t)
 {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)
 	struct sprdwl_priv *priv = timer_container_of(priv, t, wmmac.wmmac_edcaf_timer);
 #else
 	struct sprdwl_priv *priv = from_timer(priv, t, wmmac.wmmac_edcaf_timer);
-#endif
-#else
-void update_wmmac_edcaftime_timeout(unsigned long data)
-{
-	struct sprdwl_priv *priv = (struct sprdwl_priv *)data;
 #endif
 	/*restart edcaf timer per second*/
 	mod_timer(&priv->wmmac.wmmac_edcaf_timer, jiffies + WMMAC_EDCA_TIMEOUT_MS * HZ / 1000);

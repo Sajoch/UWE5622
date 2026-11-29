@@ -74,9 +74,6 @@ int slp_mgr_wakeup(enum slp_subsys subsys)
 	int ret;
 	int do_dump = 0;
 	ktime_t time_end;
-#if KERNEL_VERSION(3, 16, 75) > LINUX_VERSION_CODE
-	ktime_t time_cmp;
-#endif
 
 	mutex_lock(&(slp_mgr.wakeup_lock));
 	if (STAY_SLPING == (atomic_read(&(slp_mgr.cp2_state)))) {
@@ -109,15 +106,9 @@ try_timeout:
 				mutex_unlock(&(slp_mgr.wakeup_lock));
 				return -1;
 			}
-#if KERNEL_VERSION(3, 16, 75) <= LINUX_VERSION_CODE
 			/* kernelv3.16.75 add ktime_after function. */
 			if (ktime_after(ktime_get(), time_end))
 				do_dump = 1;
-#else
-			time_cmp = ktime_get();
-			if (time_cmp.tv64 > time_end.tv64)
-				do_dump = 1;
-#endif
 		}
 
 		atomic_set(&(slp_mgr.cp2_state), STAY_AWAKING);

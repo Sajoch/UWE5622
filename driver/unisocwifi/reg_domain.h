@@ -7,9 +7,6 @@
 #include "wl_intf.h"
 #include <linux/version.h>
 
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 18, 0))
-#define NL80211_RRF_AUTO_BW 0
-#endif
 
 #define SPRD_REG_RULE(start, end, bw, reg_flags) REG_RULE(start, end, bw, 0, 0, reg_flags)
 struct sprd_regdomain {

@@ -230,13 +230,8 @@ static int sprdwl_ftm_parse_meas_params(struct sprdwl_vif *vif,
 		params->burst_period = 5; /* 500 milliseconds */
 		return 0;
 	}
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	rc = nla_parse_nested(tb, SPRDWL_VENDOR_ATTR_FTM_PARAM_MAX,
 			      attr, sprdwl_nl80211_ftm_meas_param_policy, NULL);
-#else
-	rc = nla_parse_nested(tb, SPRDWL_VENDOR_ATTR_FTM_PARAM_MAX,
-				attr, sprdwl_nl80211_ftm_meas_param_policy);
-#endif
 	if (rc) {
 		wl_ndev_log(L_ERR, vif->ndev,
 			   "%s: invalid measurement params\n", __func__);
@@ -324,7 +319,6 @@ static int sprdwl_ftm_append_peer_meas_res(struct sprdwl_priv *priv,
 		nl_f = nla_nest_start(msg, i);
 		if (!nl_f)
 			goto out_put_failure;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 7, 0)
 		if (nla_put_u64_64bit(msg, SPRDWL_VENDOR_ATTR_FTM_MEAS_T1,
 				res->meas[i].t1, 0) ||
 		    nla_put_u64_64bit(msg, SPRDWL_VENDOR_ATTR_FTM_MEAS_T2,
@@ -334,17 +328,6 @@ static int sprdwl_ftm_append_peer_meas_res(struct sprdwl_priv *priv,
 		    nla_put_u64_64bit(msg, SPRDWL_VENDOR_ATTR_FTM_MEAS_T4,
 				res->meas[i].t4, 0))
 			goto out_put_failure;
-#else
-		if (nla_put_u64(msg, SPRDWL_VENDOR_ATTR_FTM_MEAS_T1,
-				res->meas[i].t1) ||
-		    nla_put_u64(msg, SPRDWL_VENDOR_ATTR_FTM_MEAS_T2,
-				res->meas[i].t2) ||
-		    nla_put_u64(msg, SPRDWL_VENDOR_ATTR_FTM_MEAS_T3,
-				res->meas[i].t3) ||
-		    nla_put_u64(msg, SPRDWL_VENDOR_ATTR_FTM_MEAS_T4,
-				res->meas[i].t4))
-			goto out_put_failure;
-#endif
 		nla_nest_end(msg, nl_f);
 	}
 	nla_nest_end(msg, nl_mres);
@@ -365,11 +348,7 @@ static void sprdwl_ftm_send_meas_result(struct sprdwl_priv *priv,
 		res->n_meas, res->mac_addr);
 
 	skb = cfg80211_vendor_event_alloc(
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 83)
 				priv->wiphy, NULL,
-#else
-				priv->wiphy,
-#endif
 				FTM_MEAS_RESULT_MAX_LENGTH,
 				SPRD_VENDOR_EVENT_FTM_MEAS_RESULT_INDEX,
 				GFP_KERNEL);
@@ -378,15 +357,9 @@ static void sprdwl_ftm_send_meas_result(struct sprdwl_priv *priv,
 		rc = -ENOMEM;
 		goto out;
 	}
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 7, 0)
 	if (nla_put_u64_64bit(
 		skb, SPRDWL_VENDOR_ATTR_FTM_SESSION_COOKIE,
 		priv->ftm.session_cookie, 0)) {
-#else
-	if (nla_put_u64(
-		skb, SPRDWL_VENDOR_ATTR_FTM_SESSION_COOKIE,
-		priv->ftm.session_cookie)) {
-#endif
 		rc = -ENOBUFS;
 		goto out;
 	}
@@ -581,29 +554,17 @@ sprdwl_ftm_session_ended(struct sprdwl_priv *priv, u32 status)
 	priv->ftm.ftm_res = NULL;
 
 	skb = cfg80211_vendor_event_alloc(
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 83)
 		priv->wiphy, NULL,
-#else
-		priv->wiphy,
-#endif
 		FTM_NL_EXTRA_ALLOC,
 		SPRD_VENDOR_EVENT_FTM_SESSION_DONE_INDEX,
 		GFP_KERNEL);
 	if (!skb)
 		goto out;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 7, 0)
 	if (nla_put_u64_64bit(skb,
 				SPRDWL_VENDOR_ATTR_FTM_SESSION_COOKIE,
 				priv->ftm.session_cookie, 0) ||
 	    nla_put_u32(skb,
 			SPRDWL_VENDOR_ATTR_LOC_SESSION_STATUS, status)) {
-#else
-	if (nla_put_u64(skb,
-			SPRDWL_VENDOR_ATTR_FTM_SESSION_COOKIE,
-			priv->ftm.session_cookie) ||
-	    nla_put_u32(skb,
-			SPRDWL_VENDOR_ATTR_LOC_SESSION_STATUS, status)) {
-#endif
 		wl_err("%s: failed to fill session done event\n", __func__);
 		goto out;
 	}
@@ -788,13 +749,8 @@ int sprdwl_ftm_start_session(struct wiphy *wiphy,
 	struct nlattr *tb2[SPRDWL_VENDOR_ATTR_FTM_PEER_MAX + 1];
 	struct nlattr *peer;
 	int rc, n_peers = 0, index = 0, rem;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	rc = nla_parse(tb, SPRDWL_VENDOR_ATTR_LOC_MAX, data, data_len,
 		       sprdwl_nl80211_loc_policy, NULL);
-#else
-	rc = nla_parse(tb, SPRDWL_VENDOR_ATTR_LOC_MAX, data, data_len,
-			sprdwl_nl80211_loc_policy);
-#endif
 	if (rc) {
 		wl_ndev_log(L_ERR, vif->ndev, "%s: invalid FTM attribute\n", __func__);
 		return rc;
@@ -838,13 +794,8 @@ int sprdwl_ftm_start_session(struct wiphy *wiphy,
 	request->n_peers = n_peers;
 	nla_for_each_nested(peer, tb[SPRDWL_VENDOR_ATTR_FTM_MEAS_PEERS],
 			    rem) {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 		rc = nla_parse_nested(tb2, SPRDWL_VENDOR_ATTR_FTM_PEER_MAX,
 				      peer, sprdwl_nl80211_ftm_peer_policy, NULL);
-#else
-		rc = nla_parse_nested(tb2, SPRDWL_VENDOR_ATTR_FTM_PEER_MAX,
-				peer, sprdwl_nl80211_ftm_peer_policy);
-#endif
 		if (rc) {
 			wl_ndev_log(L_ERR, vif->ndev,
 				   "%s: invalid peer attribute\n", __func__);

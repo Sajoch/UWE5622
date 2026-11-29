@@ -1812,11 +1812,7 @@ int sdiohal_hw_reset_card(void)
 
 	sdiohal_info("%s: power-cycling the chip\n", __func__);
 	sdio_claim_host(func);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0)
 	ret = mmc_hw_reset(func->card);
-#else
-	ret = mmc_hw_reset(func->card->host);
-#endif
 	/* > 0: the core chose to remove and re-detect the card instead */
 	if (ret > 0)
 		ret = -EBUSY;
@@ -1843,9 +1839,6 @@ int sdiohal_scan_card(void)
 {
 	struct sdiohal_data_t *p_data = sdiohal_get_data();
 	int ret = 0;
-#if 0
-	int wlan_bus_index;
-#endif
 
 	sdiohal_info("sdiohal_scan_card\n");
 
@@ -1878,16 +1871,6 @@ int sdiohal_scan_card(void)
 //	rockchip_wifi_set_carddetect(1);
 //#endif
 
-#if 0
-	wlan_bus_index = sunxi_wlan_get_bus_index();
-	if (wlan_bus_index < 0) {
-		ret = wlan_bus_index;
-		sdiohal_err("%s sunxi_wlan_get_bus_index=%d err!",
-			    __func__, ret);
-		return ret;
-	}
-	sunxi_mmc_rescan_card(wlan_bus_index);
-#endif
 
 	sdiohal_lock_scan_ws();
 	sdiohal_resume_check();

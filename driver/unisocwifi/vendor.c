@@ -86,11 +86,7 @@ static int sprdwl_vendor_roaming_enable(struct wiphy *wiphy,
 	u8 roam_state;
 	struct nlattr *tb[SPRDWL_VENDOR_ROAMING_POLICY + 1];
 	int ret = 0;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	if (nla_parse(tb, SPRDWL_VENDOR_ROAMING_POLICY, data, len, NULL, NULL)) {
-#else
-	if (nla_parse(tb, SPRDWL_VENDOR_ROAMING_POLICY, data, len, NULL)) {
-#endif
 		wl_err("Invalid ATTR\n");
 		return -EINVAL;
 	}
@@ -159,13 +155,8 @@ static int sprdwl_vendor_set_llstat_handler(struct wiphy *wiphy,
 		wl_err("%s llstat param check filed\n", __func__);
 		return -EINVAL;
 	}
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	err = nla_parse(tb, SPRDWL_LL_STATS_SET_MAX, data,
 			len, sprdwl_ll_stats_policy, NULL);
-#else
-	err = nla_parse(tb, SPRDWL_LL_STATS_SET_MAX, data,
-			len, sprdwl_ll_stats_policy);
-#endif
 	if (err)
 		return err;
 	ll_params = kzalloc(sizeof(*ll_params), GFP_KERNEL);
@@ -292,13 +283,8 @@ static int sprdwl_compose_iface_st(struct sk_buff *reply,
 	if (nla_put_u32(reply, SPRDWL_LL_STATS_IFACE_BEACON_RX,
 			iface_st->beacon_rx))
 		goto out_put_fail;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 7, 0)
 	if (nla_put_u64_64bit(reply, SPRDWL_LL_STATS_IFACE_AVERAGE_TSF_OFFSET,
 			iface_st->average_tsf_offset, 0))
-#else
-	if (nla_put_u64(reply, SPRDWL_LL_STATS_IFACE_AVERAGE_TSF_OFFSET,
-			iface_st->average_tsf_offset))
-#endif
 		goto out_put_fail;
 	if (nla_put_u32(reply, SPRDWL_LL_STATS_IFACE_LEAKY_AP_DETECTED,
 			iface_st->leaky_ap_detected))
@@ -600,13 +586,8 @@ static int sprdwl_vendor_clr_llstat_handler(struct wiphy *wiphy,
 		wl_err("%s wrong llstat clear req mask\n", __func__);
 		return -EINVAL;
 	}
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	err = nla_parse(tb, SPRDWL_LL_STATS_CLR_MAX, data,
 			len, NULL, NULL);
-#else
-	err = nla_parse(tb, SPRDWL_LL_STATS_CLR_MAX, data,
-			len, NULL);
-#endif
 	if (err)
 		return err;
 	if (tb[SPRDWL_LL_STATS_CLR_CONFIG_REQ_MASK]) {
@@ -1192,15 +1173,9 @@ static int sprdwl_vendor_get_cached_gscan_results(struct wiphy *wiphy,
 					wl_ndev_log(L_ERR, vif->ndev, "failed to put!\n");
 					goto out_put_fail;
 				}
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 7, 0)
 				if (nla_put_u64_64bit(reply,
 					  GSCAN_RESULTS_SCAN_RESULT_TIME_STAMP,
 					p->results[j].ts, 0)) {
-#else
-				if (nla_put_u64(reply,
-					GSCAN_RESULTS_SCAN_RESULT_TIME_STAMP,
-					p->results[j].ts)) {
-#endif
 					wl_ndev_log(L_ERR, vif->ndev, "failed to put!\n");
 					goto out_put_fail;
 				}
@@ -1428,11 +1403,7 @@ int sprdwl_vendor_report_full_scan(struct sprdwl_vif *vif,
 
 	rlen = sizeof(struct sprdwl_gscan_result) + item->ie_length;
 	payload = rlen + 0x100;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 83)
 	reply = cfg80211_vendor_event_alloc(wiphy, &vif->wdev,
-#else
-	reply = cfg80211_vendor_event_alloc(wiphy,
-#endif
 					    payload,
 		NL80211_VENDOR_SUBCMD_GSCAN_FULL_SCAN_RESULT_INDEX,
 		GFP_KERNEL);
@@ -1443,15 +1414,9 @@ int sprdwl_vendor_report_full_scan(struct sprdwl_vif *vif,
 
 	if (nla_put_u32(reply, GSCAN_RESULTS_REQUEST_ID,
 			priv->gscan_req_id) ||
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 7, 0)
 	nla_put_u64_64bit(reply,
 		    GSCAN_RESULTS_SCAN_RESULT_TIME_STAMP,
 		item->ts, 0)
-#else
-	nla_put_u64(reply,
-			GSCAN_RESULTS_SCAN_RESULT_TIME_STAMP,
-		item->ts)
-#endif
 			||
 	nla_put(reply, GSCAN_RESULTS_SCAN_RESULT_SSID,
 		sizeof(item->ssid),
@@ -1514,15 +1479,9 @@ void sprdwl_report_gscan_result(struct sprdwl_vif *vif,
 	u8 *ie;
 	size_t ielen;
 	const u8 *ssid;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 7, 0)
 	freq = ieee80211_channel_to_frequency(chan,
 					      chan <= CH_MAX_2G_CHANNEL ?
 						NL80211_BAND_2GHZ : NL80211_BAND_5GHZ);
-#else
-	freq = ieee80211_channel_to_frequency(chan,
-						chan <= CH_MAX_2G_CHANNEL ?
-						IEEE80211_BAND_2GHZ : IEEE80211_BAND_5GHZ);
-#endif
 	channel = ieee80211_get_channel(wiphy, freq);
 	if (!channel) {
 		wl_ndev_log(L_ERR, vif->ndev, "%s invalid freq!\n", __func__);
@@ -1598,11 +1557,7 @@ int sprdwl_buffer_full_event(struct sprdwl_vif *vif)
 
 	rlen = sizeof(enum sprdwl_gscan_event);
 	payload = rlen + 0x100;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 83)
 	reply = cfg80211_vendor_event_alloc(wiphy, &vif->wdev,
-#else
-	reply = cfg80211_vendor_event_alloc(wiphy,
-#endif
 					    payload,
 		NL80211_VENDOR_SUBCMD_GSCAN_SCAN_RESULTS_AVAILABLE_INDEX,
 		GFP_KERNEL);
@@ -1634,11 +1589,7 @@ int sprdwl_available_event(struct sprdwl_vif *vif)
 
 	rlen = sizeof(enum nl80211_vendor_subcmds_index);
 	payload = rlen + 0x100;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 83)
 	reply = cfg80211_vendor_event_alloc(wiphy, &vif->wdev,
-#else
-	reply = cfg80211_vendor_event_alloc(wiphy,
-#endif
 					    payload,
 		NL80211_VENDOR_SUBCMD_GSCAN_SCAN_RESULTS_AVAILABLE_INDEX,
 		GFP_KERNEL);
@@ -1671,11 +1622,7 @@ int sprdwl_gscan_done(struct sprdwl_vif *vif, u8 bucketid)
 
 	rlen = sizeof(enum nl80211_vendor_subcmds_index);
 	payload = rlen + 0x100;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 83)
 	reply = cfg80211_vendor_event_alloc(wiphy, &vif->wdev,
-#else
-	reply = cfg80211_vendor_event_alloc(wiphy,
-#endif
 					    payload,
 		NL80211_VENDOR_SUBCMD_GSCAN_SCAN_EVENT_INDEX,
 		GFP_KERNEL);
@@ -2223,13 +2170,8 @@ static int sprdwl_vendor_get_concurrency_matrix(struct wiphy *wiphy,
 	uint8_t i, feature_sets, max_feature_sets;
 	struct nlattr *tb[SPRDWL_ATTR_CO_MATRIX_MAX + 1];
 	struct sk_buff *reply_skb;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	if (nla_parse(tb, SPRDWL_ATTR_CO_MATRIX_MAX,
 		      data, len, NULL, NULL)) {
-#else
-	if (nla_parse(tb, SPRDWL_ATTR_CO_MATRIX_MAX,
-			data, len, NULL)) {
-#endif
 		wl_err("Invalid ATTR\n");
 		return -EINVAL;
 	}
@@ -2437,13 +2379,8 @@ static int sprdwl_vendor_get_driver_info(struct wiphy *wiphy,
 	char version[32];
 
 	wl_info("%s enter\n", __func__);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	if (nla_parse(tb_vendor, SPRDWL_ATTR_WIFI_INFO_GET_MAX, data,
 		      len, sprdwl_get_wifi_info_policy, NULL)) {
-#else
-	if (nla_parse(tb_vendor, SPRDWL_ATTR_WIFI_INFO_GET_MAX, data,
-			len, sprdwl_get_wifi_info_policy)) {
-#endif
 		wl_err("WIFI_INFO_GET CMD parsing failed\n");
 		return -EINVAL;
 	}
@@ -2503,11 +2440,7 @@ static int sprdwl_vendor_set_roam_params(struct wiphy *wiphy,
 
 	memset(&white_params, 0, sizeof(white_params));
 	memset(&black_params, 0, sizeof(black_params));
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	if (nla_parse(tb, SPRDWL_ROAM_MAX, data, len, NULL, NULL)) {
-#else
-	if (nla_parse(tb, SPRDWL_ROAM_MAX, data, len, NULL)) {
-#endif
 		wl_err("Invalid ATTR\n");
 		return -EINVAL;
 	}
@@ -2532,17 +2465,10 @@ static int sprdwl_vendor_set_roam_params(struct wiphy *wiphy,
 		nla_for_each_nested(curr_attr,
 				    tb[SPRDWL_ROAM_WHITE_LIST_SSID_LIST],
 					rem) {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 			if (nla_parse(tb2, SPRDWL_ATTR_ROAM_SUBCMD_MAX,
 				      nla_data(curr_attr),
 					nla_len(curr_attr),
 					NULL, NULL)) {
-#else
-			if (nla_parse(tb2, SPRDWL_ATTR_ROAM_SUBCMD_MAX,
-					nla_data(curr_attr),
-					nla_len(curr_attr),
-					NULL)) {
-#endif
 				wl_err("nla parse failed\n");
 				goto fail;
 			}
@@ -2609,15 +2535,9 @@ static int sprdwl_vendor_set_roam_params(struct wiphy *wiphy,
 		i = 0;
 		nla_for_each_nested(curr_attr,
 				    tb[SPRDWL_ROAM_SET_BSSID_PARAMS], rem) {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 			if (nla_parse(tb2, SPRDWL_ROAM_MAX,
 				      nla_data(curr_attr), nla_len(curr_attr),
 					NULL, NULL)) {
-#else
-			if (nla_parse(tb2, SPRDWL_ROAM_MAX,
-					nla_data(curr_attr), nla_len(curr_attr),
-					NULL)) {
-#endif
 					wl_err("nla parse failed\n");
 					goto fail;
 			}
@@ -2782,13 +2702,8 @@ static int sprdwl_vendor_set_passpoint_list(struct wiphy *wiphy,
 	int i = 0, rem, flush, ret = 0, tlen, hs_num;
 	struct sprdwl_cmd_gscan_rsp_header rsp;
 	u16 rlen = sizeof(struct sprdwl_cmd_gscan_rsp_header);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	if (nla_parse(tb, GSCAN_MAX, data, len,
 		      wlan_gscan_config_policy, NULL)) {
-#else
-	if (nla_parse(tb, GSCAN_MAX, data, len,
-			wlan_gscan_config_policy)) {
-#endif
 		wl_ndev_log(L_INFO, vif->ndev,
 			    "%s :Fail to parse attribute\n",
 			__func__);
@@ -2827,15 +2742,9 @@ static int sprdwl_vendor_set_passpoint_list(struct wiphy *wiphy,
 
 	nla_for_each_nested(HS_list,
 			    tb[GSCAN_ANQPO_HS_LIST], rem) {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 		if (nla_parse(tb2, GSCAN_MAX,
 			      nla_data(HS_list), nla_len(HS_list),
 					NULL, NULL)) {
-#else
-		if (nla_parse(tb2, GSCAN_MAX,
-				nla_data(HS_list), nla_len(HS_list),
-				NULL)) {
-#endif
 			wl_ndev_log(L_INFO, vif->ndev,
 				    "%s :Fail to parse tb2\n",
 				__func__);
@@ -2961,11 +2870,7 @@ static int sprdwl_vendor_monitor_rssi(struct wiphy *wiphy,
 		wl_err("Wifi not connected!\n");
 		return -ENOTSUPP;
 	}
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	if (nla_parse(tb, MONITOR_MAX, data, len, policy, NULL)) {
-#else
-	if (nla_parse(tb, MONITOR_MAX, data, len, policy)) {
-#endif
 		wl_err("Invalid ATTR\n");
 		return -EINVAL;
 	}
@@ -3026,11 +2931,7 @@ void sprdwl_event_rssi_monitor(struct sprdwl_vif *vif, u8 *data, u16 len)
 	struct wiphy *wiphy = priv->wiphy;
 	struct sk_buff *skb;
 	struct rssi_monitor_event *mon = (struct rssi_monitor_event *)data;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 83)
 	skb = cfg80211_vendor_event_alloc(wiphy, &vif->wdev,
-#else
-	skb = cfg80211_vendor_event_alloc(wiphy,
-#endif
 					  EVENT_BUF_SIZE + NLMSG_HDRLEN,
 			SPRDWL_VENDOR_SUBCMD_MONITOR_RSSI_INDEX,
 			GFP_KERNEL);
@@ -3255,11 +3156,7 @@ int sprdwl_hotlist_change_event(struct sprdwl_vif *vif, u32 report_event)
 		event_idx = SPRD_RESERVED1;
 	}
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 83)
 	reply = cfg80211_vendor_event_alloc(wiphy, &vif->wdev, payload,
-#else
-	reply = cfg80211_vendor_event_alloc(wiphy, payload,
-#endif
 					    event_idx, GFP_KERNEL);
 
 	if (!reply)
@@ -3308,15 +3205,9 @@ int sprdwl_hotlist_change_event(struct sprdwl_vif *vif, u32 report_event)
 			wl_ndev_log(L_ERR, vif->ndev, "failed to put!\n");
 			goto out_put_fail;
 		}
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 7, 0)
 		if (nla_put_u64_64bit(reply,
 			GSCAN_RESULTS_SCAN_RESULT_TIME_STAMP,
 			p->results[j].ts, 0)) {
-#else
-		if (nla_put_u64(reply,
-			GSCAN_RESULTS_SCAN_RESULT_TIME_STAMP,
-			p->results[j].ts)) {
-#endif
 			wl_ndev_log(L_ERR, vif->ndev, "failed to put!\n");
 			goto out_put_fail;
 		}
@@ -3389,11 +3280,7 @@ int sprdwl_significant_change_event(struct sprdwl_vif *vif)
 	rlen = sizeof(struct sprdwl_significant_change_result);
 	payload = rlen + 0x100;
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 4, 83)
 	reply = cfg80211_vendor_event_alloc(wiphy, &vif->wdev,
-#else
-	reply = cfg80211_vendor_event_alloc(wiphy,
-#endif
 				payload,
 				NL80211_VENDOR_SUBCMD_SIGNIFICANT_CHANGE_INDEX,
 				GFP_KERNEL);
@@ -3481,45 +3368,6 @@ static int sprdwl_vendor_set_sar_limits(struct wiphy *wiphy,
 {
 	/*to pass vts*/
 	return -EOPNOTSUPP;
-#if	0
-	int ret = 0;
-	uint32_t bdf = 0xff;
-	struct sprdwl_priv *priv = wiphy_priv(wiphy);
-	struct sprdwl_vif *vif = container_of(wdev, struct sprdwl_vif, wdev);
-	struct nlattr *tb[WLAN_ATTR_SAR_LIMITS_MAX + 1];
-
-	wl_info("%s enter:\n", __func__);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
-	if (nla_parse(tb, WLAN_ATTR_SAR_LIMITS_MAX, data, len, NULL, NULL)) {
-#else
-	if (nla_parse(tb, WLAN_ATTR_SAR_LIMITS_MAX, data, len, NULL)) {
-#endif
-		wl_err("Invalid ATTR\n");
-		return -EINVAL;
-	}
-
-	if (!tb[WLAN_ATTR_SAR_LIMITS_SAR_ENABLE]) {
-		wl_err("attr sar enable failed\n");
-		return -EINVAL;
-	}
-
-	bdf = nla_get_u32(tb[WLAN_ATTR_SAR_LIMITS_SAR_ENABLE]);
-	if (bdf > WLAN_SAR_LIMITS_USER) {
-		wl_err("bdf value:%d exceed the max value\n", bdf);
-		return -EINVAL;
-	}
-
-	if (WLAN_SAR_LIMITS_BDF0 == bdf) {
-		/*set sar limits*/
-		ret = sprdwl_power_save(priv, vif->ctx_id,
-				 SPRDWL_SET_TX_POWER, bdf);
-	} else if (WLAN_SAR_LIMITS_NONE == bdf) {
-		/*reset sar limits*/
-		ret = sprdwl_power_save(priv, vif->ctx_id,
-				SPRDWL_SET_TX_POWER, -1);
-	}
-	return ret;
-#endif
 }
 
 static int sprdwl_start_offload_packet(struct sprdwl_priv *priv,
@@ -3593,13 +3441,8 @@ static int sprdwl_set_offload_packet(struct wiphy *wiphy,
 		return -EINVAL;
 	}
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	err = nla_parse(tb, ATTR_OFFLOADED_PACKETS_MAX, data,
 			len, NULL, NULL);
-#else
-	err = nla_parse(tb, ATTR_OFFLOADED_PACKETS_MAX, data,
-			len, NULL);
-#endif
 	if (err) {
 		wiphy_err(wiphy, "%s parse attr failed", __func__);
 		return err;

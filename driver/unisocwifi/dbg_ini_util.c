@@ -34,11 +34,7 @@ static int dbg_load_ini_resource(char *path[], char *buf, int size)
 	if (IS_ERR(filp))
 		return -ENOENT;
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 1)
 	ret = kernel_read(filp, buf, size, &filp->f_pos);
-#else
-	ret = kernel_read(filp, filp->f_pos, buf, size);
-#endif
 
 	filp_close(filp, NULL);
 
@@ -187,11 +183,7 @@ bool is_valid_channel(struct wiphy *wiphy, u16 chn)
 			return false;
 		return true;
 	}
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 7, 0)
 	bands = wiphy->bands[NL80211_BAND_5GHZ];
-#else
-	bands = wiphy->bands[IEEE80211_BAND_5GHZ];
-#endif
 	for (i = 0; i < bands->n_channels; i++)
 		if (chn == bands->channels[i].hw_value)
 			return true;
@@ -306,43 +298,3 @@ int sprdwl_dbg_new_beacon_tail(const u8 *beacon_tail, int tail_len, u8 *new_tail
 	return tail - new_tail;
 }
 
-#if 0
-void sprdwl_dbg_reset_head_ds_params(u8 *beacon_head, int head_len, u16 chn)
-{
-	u8 *ies, *ie;
-	int len;
-	struct ieee80211_mgmt *mgmt;
-	u8 supp_5g_rates[8] = {0x8c, 0x12, 0x98, 0x24, 0xb0, 0x48, 0x60, 0x6c};
-	u8 supp_24g_rates[8] = {0x82, 0x84, 0x8b, 0x96, 0x0c, 0x12, 0x18, 0x24};
-
-	if (beacon_head == NULL)
-		return 0;
-
-	mgmt = (struct ieee80211_mgmt *)beacon_head;
-	ies = mgmt->u.beacon.variable;
-
-	len = beacon_head + head_len - ies;
-	ie = (u8 *)cfg80211_find_ie(WLAN_EID_DS_PARAMS, ies, len);
-	if (ie != NULL) {
-		ie[2] = chn;
-	}
-
-	ie = (u8 *)cfg80211_find_ie(WLAN_EID_SUPP_RATES, ies, len);
-	if (ie != NULL && ie[1] == 8) {
-		if (chn <= 14)
-			memcpy(ie + 2, supp_24g_rates, 8);
-		else
-			memcpy(ie + 2, supp_5g_rates, 8);
-
-	}
-}
-
-void sprdwl_dbg_reset_tail_ht_oper(u8 *tail, int tail_len, u16 chn)
-{
-	u8 *ie;
-	ie = (u8 *)cfg80211_find_ie(WLAN_EID_HT_OPERATION, tail, tail_len);
-	if (ie != NULL) {
-		ie[2] = chn;
-	}
-}
-#endif

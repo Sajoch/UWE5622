@@ -233,41 +233,6 @@ static void sprdwl_rx_work_queue(struct work_struct *work)
 						(unsigned char *)data,
 						print_len);
 			}
-#if 0
-			/* to check is the rsp_cnt from CP2
-			* eqaul to rsp_cnt count on driver side.
-			* if not equal, must be lost on SDIOHAL/PCIE.
-			* assert to warn CP2
-			*/
-			hdr = (struct sprdwl_cmd_hdr *)data;
-			vif = ctx_id_to_vif(priv, hdr->common.ctx_id);
-			if ((SPRDWL_HEAD_GET_TYPE(data) == SPRDWL_TYPE_CMD ||
-				SPRDWL_HEAD_GET_TYPE(data) == SPRDWL_TYPE_EVENT)) {
-				if (rx_if->rsp_event_cnt != hdr->rsp_cnt) {
-					wl_info("%s, %d, rsp_event_cnt=%d, hdr->cnt=%d\n",
-						__func__, __LINE__,
-						rx_if->rsp_event_cnt, hdr->rsp_cnt);
-
-					if (hdr->rsp_cnt == 0) {
-						rx_if->rsp_event_cnt = 0;
-						wl_info("%s reset rsp_event_cnt", __func__);
-					}
-					/* hdr->rsp_cnt=0 means it's a old version CP2,
-					* so do not assert.
-					* vif=NULL means driver not init ok,
-					* send cmd may cause crash
-					*/
-					if (vif != NULL && hdr->rsp_cnt != 0) {
-						wl_err("cmd_id:%d resp count = %d error\n",
-								hdr->cmd_id, hdr->rsp_cnt);
-						sprdwl_send_assert_cmd(vif, hdr->cmd_id, RSP_CNT_ERROR);
-					}
-				}
-
-				rx_if->rsp_event_cnt++;
-			}
-			sprdwl_put_vif(vif);
-#endif
 			if (unlikely(priv->wakeup_tracer.resume_flag))
 				trace_rx_wakeup(&priv->wakeup_tracer, data,
 						tran_data + intf->hif_offset);

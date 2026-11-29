@@ -250,11 +250,7 @@ retry:
 		}
 	}
 
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
 	ret = kernel_write(filp, (void *)addr, len, &wcn_cp2_log_pos);
-#else
-	ret = kernel_write(filp, addr, len, wcn_cp2_log_pos);
-#endif
 
 	if (ret != len) {
 		WCN_ERR("wcn log write to file failed: %zd\n", ret);
@@ -312,11 +308,7 @@ retry:
 	if (first_time_open)
 		first_time_open = 0;
 
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
 	ret = kernel_write(filp, (void *)addr, len, &wcn_cp2_mem_pos);
-#else
-	ret = kernel_write(filp, addr, len, wcn_cp2_mem_pos);
-#endif
 
 	if (ret != len) {
 		WCN_ERR("wcn mem write to file failed: %zd\n", ret);
@@ -476,11 +468,7 @@ static void wcn_config_log_file(void)
 		goto out;
 	}
 
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
 	read_len = kernel_read(filp, (void *)buf, config_size, &offset);
-#else
-	read_len = kernel_read(filp, offset, buf, config_size);
-#endif
 
 	if (read_len <= 0) {
 		WCN_ERR("%s: can not read config file read_len:%d\n",

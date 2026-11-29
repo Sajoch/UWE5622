@@ -608,11 +608,7 @@ static int marlin_tsx_cali_data_read(struct tsx_data *p_tsx_data)
 	size = sizeof(struct tsx_data);
 	pdata = (char *)p_tsx_data;
 	do {
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
 		read_len = kernel_read(file, (void *)pdata, size, &offset);
-#else
-		read_len = kernel_read(file, offset, pdata, size);
-#endif
 
 		if (read_len > 0) {
 			size -= read_len;
@@ -784,11 +780,7 @@ static char *load_firmware_data_path(const char *path, loff_t offset,
 
 	data = buffer;
 	do {
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
 		read_len = kernel_read(file, (void *)buffer, size, &offset);
-#else
-		read_len = kernel_read(file, offset, buffer, size);
-#endif
 		if (read_len > 0) {
 			size -= read_len;
 			buffer += read_len;
@@ -796,11 +788,6 @@ static char *load_firmware_data_path(const char *path, loff_t offset,
 	} while ((read_len > 0) && (size > 0));
 	fput(file);
 	WCN_DEBUG("%s finish read_Len:%d\n", __func__, read_len);
-#if KERNEL_VERSION(4, 14, 0) > LINUX_VERSION_CODE
-	/* kernel_read return value changed. */
-	if (read_len <= 0)
-		return NULL;
-#endif
 
 	return data;
 }
@@ -1750,17 +1737,6 @@ static int marlin_write_cali_data(void)
 		/* wait cp in the state of waiting cali data */
 		else {
 			/*write cali data to cp*/
-#if 0 /* ott product cali data read from effuse, not ap */
-			marlin_dev->sync_f.tsx_dac_data =
-					marlin_dev->tsxcali.tsxdata.dac;
-			ret = sprdwcn_bus_reg_write(SYNC_ADDR +
-					cali_data_offset,
-					&(marlin_dev->sync_f.tsx_dac_data), 4);
-			if (ret < 0) {
-				WCN_ERR("write cali data error:%d\n", ret);
-				return ret;
-			}
-#endif
 			/*write sdio config to cp*/
 			ret = marlin_send_sdio_config_to_cp();
 			if (ret < 0) {
@@ -3135,10 +3111,6 @@ static int marlin_probe(struct platform_device *pdev)
 	INIT_WORK(&marlin_dev->download_wq, pre_btwifi_download_sdio);
 	INIT_WORK(&marlin_dev->gnss_dl_wq, pre_gnss_download_firmware);
 	INIT_DELAYED_WORK(&marlin_dev->power_wq, marlin_power_wq);
-#if 0
-	schedule_delayed_work(&marlin_dev->power_wq,
-			      msecs_to_jiffies(POWER_WQ_DELAYED_MS));
-#endif
 
 
 	WCN_INFO("marlin_probe ok!\n");
@@ -3146,11 +3118,7 @@ static int marlin_probe(struct platform_device *pdev)
 	return 0;
 }
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
 static void marlin_remove(struct platform_device *pdev)
-#else
-static int marlin_remove(struct platform_device *pdev)
-#endif
 {
 	marlin_unregistsr_bt_wake();
 	cancel_work_sync(&marlin_dev->download_wq);
@@ -3180,9 +3148,6 @@ static int marlin_remove(struct platform_device *pdev)
 
 	WCN_INFO("marlin_remove ok!\n");
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 12, 0)
-	return 0;
-#endif
 }
 
 static void marlin_shutdown(struct platform_device *pdev)

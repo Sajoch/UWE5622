@@ -18,9 +18,7 @@
 #include <linux/mutex.h>
 #include <linux/version.h>
 #include <linux/time.h>
-#if KERNEL_VERSION(4, 14, 0) <= LINUX_VERSION_CODE
 #include <linux/sched/clock.h>
-#endif
 
 #include "wcn_misc.h"
 #include "wcn_procfs.h"

@@ -1125,7 +1125,6 @@ out:
 	2.add (in_count == 0) to avoid
 	division by expression in_count which
 	may be zero has undefined behavior*/
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	if ((tx_msg->kt == 0) || (in_count == 0)) {
 		tx_msg->kt = kt;
 	} else {
@@ -1143,25 +1142,6 @@ out:
 		debug_record_add(TX_CREDIT_TIME_DIFF,
 			div_u64(kt - tx_msg->kt, NSEC_PER_USEC));
 	}
-#else
-	if ((tx_msg->kt.tv64 == 0) || (in_count == 0)) {
-		tx_msg->kt = kt;
-	} else {
-		wl_debug("%s, %s, %dadded, %lld usec per flow\n",
-		__func__,
-		(ret == -1) ? "event" : "data",
-		in_count,
-		div_u64(div_u64(kt.tv64 - tx_msg->kt.tv64, NSEC_PER_USEC), in_count));
-
-		debug_record_add(TX_CREDIT_ADD, in_count);
-		debug_record_add(TX_CREDIT_PER_ADD,
-			div_u64(div_u64(kt.tv64 - tx_msg->kt.tv64,
-				NSEC_PER_USEC), in_count));
-		debug_record_add(TX_CREDIT_RECORD, jiffies_to_usecs(jiffies));
-		debug_record_add(TX_CREDIT_TIME_DIFF,
-			div_u64(kt.tv64 - tx_msg->kt.tv64, NSEC_PER_USEC));
-	}
-#endif
 	tx_msg->kt = ktime_get();
 
 	wl_info("_fc_,R+%d=%d,G+%d=%d,B+%d=%d,W+%d=%d,cp=%lu,ap=%lu\n",
@@ -1255,10 +1235,6 @@ int sprdwl_tx_msg_func(void *pdev, struct sprdwl_msg_buf *msg)
 		dscr->buffer_info.msdu_tid = tid;
 		peer_entry = &intf->peer_entry[dscr->sta_lut_index];
 /*TODO. temp for MARLIN2 test*/
-#if 0
-		qos_index = qos_match_q(&tx_msg->tx_list_data,
-					msg->skb, 10);/*temp for test*/
-#endif
 		data_list =
 			&tx_msg->tx_list[msg->mode]->q_list[qos_index].p_list[dscr->sta_lut_index];
 		tx_msg->tx_list[msg->mode]->lut_id = dscr->sta_lut_index;
@@ -1664,11 +1640,7 @@ bool is_vowifi_pkt(struct sk_buff *skb, bool *b_cmd_path)
 	if (iphdr->protocol != IPPROTO_UDP)
 		return false;
 
-#if LINUX_VERSION_CODE > KERNEL_VERSION(3, 10, 0)
 	iphdrlen = ip_hdrlen(skb);
-#else
-	iphdrlen = iphdr->ihl * 4;
-#endif
 	udphdr = (struct udphdr *)(skb->data + ETHER_HDR_LEN + iphdrlen);
 	dscp = (iphdr->tos >> 2);
 	switch (dscp) {
@@ -1729,11 +1701,7 @@ static int sprdwl_tx_filter_ip_pkt(struct sk_buff *skb, struct net_device *ndev)
 		/* check for udp header */
 		if (iphdr->protocol != IPPROTO_UDP)
 			return 1;
-#if LINUX_VERSION_CODE > KERNEL_VERSION(3, 10, 0)
 		iphdrlen = ip_hdrlen(skb);
-#else
-		iphdrlen = iphdr->ihl * 4;
-#endif
 	} else {
 		return 1;
 	}

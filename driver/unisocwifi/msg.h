@@ -195,10 +195,6 @@ static inline int sprdwl_msg_tx_pended(struct sprdwl_msg_list *msglist)
 {
 	return !list_empty(&msglist->busylist);
 }
-#if LINUX_VERSION_CODE < KERNEL_VERSION(3, 13, 0)
-#define list_last_entry(ptr, type, member) \
-	list_entry((ptr)->prev, type, member)
-#endif
 
 int sprdwl_msg_init(int num, struct sprdwl_msg_list *list);
 void sprdwl_msg_deinit(struct sprdwl_msg_list *list);

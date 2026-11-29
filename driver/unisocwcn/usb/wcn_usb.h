@@ -193,18 +193,6 @@ struct usb_ctrlrequest *wcn_usb_packet_pop_setup_packet(
 		spin_lock_init(&ep->submit_lock); \
 	} while (0)
 
-#if 0
-#define wcn_usb_work_data_init(work_data, id) \
-	do { \
-		work_data->channel = id; \
-		mutex_init(&work_data->channel_lock); \
-		spin_lock_init(&work_data->lock); \
-		init_waitqueue_head(&work_data->wait_mbuf); \
-		INIT_WORK(&work_data->wcn_usb_work, wcn_usb_work_func); \
-		init_waitqueue_head(&work_data->work_completion); \
-		init_completion(&work_data->callback_complete);\
-	} while (0)
-#endif
 
 void wcn_usb_work_data_init(struct wcn_usb_work_data *work_data, int id);
 
@@ -311,9 +299,6 @@ void channel_debug_net_free(int times);
 void channel_debug_net_malloc(int times);
 void channel_debug_free_big_men(int chn);
 void channel_debug_alloc_big_men(int chn);
-#if 0
-void channel_debug_push_list_no_null(int times);
-#endif
 void channel_debug_packet_no_full(int times);
 void channel_debug_free_with_accient(int times);
 void channel_debug_mbuf_10(int times);
