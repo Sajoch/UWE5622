@@ -1,8 +1,6 @@
 [Unit]
 Description=UWE5622 WiFi driver and firmware
 Documentation=file:///usr/sbin/uwe5622-test
-# Only on kernels that have our modules; the vendor kernel loads its own.
-ConditionPathIsDirectory=/lib/modules/%v/updates/uwe5622
 # The firmware download runs inside modprobe; have wlan0 present before
 # ifupdown / NetworkManager start.
 Wants=network-pre.target
@@ -10,6 +8,9 @@ Before=network-pre.target
 
 [Service]
 Type=oneshot
+# Only on kernels whose sprdwl_ng is our out-of-tree build (anywhere under
+# /lib/modules/<kernel>/updates); the vendor kernel loads its own.
+ExecCondition=/bin/sh -c 'modinfo -F filename sprdwl_ng 2>/dev/null | grep -q /updates/'
 RemainAfterExit=yes
 ExecStart=/sbin/modprobe sprdwl_ng
 TimeoutStartSec=120

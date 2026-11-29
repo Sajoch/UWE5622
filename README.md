@@ -176,8 +176,9 @@ overlay/mkoverlay.sh /usr/lib/linux-image-<kver>/allwinner/sun50i-h618-orangepi-
   matching modules package; it changes nothing
 - `/usr/sbin/uwe5622-patch-dtb`: the manual dtb tool (above)
 - `uwe5622-wifi.service` (enabled): `modprobe sprdwl_ng`, which also loads
-  the firmware. It only runs on kernels that have the modules in
-  `/lib/modules/<kernel>/updates/uwe5622`, so the vendor kernel isn't affected.
+  the firmware. It only runs when the kernel's `sprdwl_ng` is an
+  out-of-tree build under `/lib/modules/<kernel>/updates/`, so the vendor
+  kernel isn't affected.
 - `uwe5622-bluetooth.service` (disabled): `sprdbt_tty` plus stock BlueZ
   `btattach`
 - `/etc/modprobe.d/uwe5622.conf`: `sprdwl_ng disable_powersave=1`

@@ -6,7 +6,7 @@ set -e
 ver=${1:-}
 case "$ver" in *-arm64) ;; *) exit 0 ;; esac
 
-if [ ! -d "/lib/modules/$ver/updates/uwe5622" ]; then
+if [ -z "$(find "/lib/modules/$ver/updates" -name 'sprdwl_ng.ko*' 2>/dev/null)" ]; then
 	cat >&2 <<MSG
 zz-uwe5622: WARNING: uwe5622-modules-$ver is not installed.
 zz-uwe5622: WiFi will not work after booting $ver. On the build server run
