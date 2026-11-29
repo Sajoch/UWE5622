@@ -80,8 +80,24 @@ have iwconfig && run iwconfig $IF
 if [ -n "$GW" ]; then
 	sec "ping $GW for ${T}s (5/s)"
 	ping -i 0.2 -w "$T" -q "$GW" | tail -3
-	sec "idle ping $GW for ${T}s (1/s; shows power-save wakeup latency)"
-	ping -i 1 -w "$T" -q "$GW" | tail -3
+	sec "idle ping $GW for ${T}s (1/s) with scan events"
+	# Slow replies next to the radio's scan events: a background scan
+	# (wpa_supplicant bgscan) takes the radio off-channel for ~1.7 s.
+	ev=$(mktemp) pg=$(mktemp)
+	iw event -t >"$ev" 2>/dev/null &
+	evpid=$!
+	ping -D -i 1 -w "$T" "$GW" >"$pg"
+	kill "$evpid" 2>/dev/null
+	wait "$evpid" 2>/dev/null
+	tail -2 "$pg"
+	echo "replies slower than 20 ms, and scan events (epoch time):"
+	{
+		sed -n 's/^\[\([0-9.]*\)\].*time=\([0-9.]*\) ms/\1 ping \2 ms/p' "$pg" |
+			awk '$3 > 20'
+		sed -n 's/^\([0-9.]*\): '"$IF"'.*\(scan [a-z]*\).*/\1 \2/p' "$ev"
+	} | sort -n | sed 's/^/  /'
+	echo "scans during the idle ping: $(grep -c "$IF.*scan started" "$ev")"
+	rm -f "$ev" "$pg"
 else
 	echo "no default gateway on $IF; skipping ping"
 fi
@@ -89,13 +105,16 @@ fi
 sec "scan duration (3 full scans while connected)"
 for i in 1 2 3; do
 	t0=$(date +%s.%N)
-	n=$(iw dev $IF scan 2>&1 | grep -c '^BSS ')
+	out=$(iw dev $IF scan 2>&1)
 	t1=$(date +%s.%N)
-	awk -v a="$t0" -v b="$t1" -v n="$n" -v i="$i" \
-		'BEGIN { printf "scan %d: %.1f s, %d BSS\n", i, b - a, n }'
+	n=$(printf '%s\n' "$out" | grep -c '^BSS ')
+	err=$(printf '%s\n' "$out" | grep -m1 'command failed' || true)
+	awk -v a="$t0" -v b="$t1" -v n="$n" -v i="$i" -v e="$err" \
+		'BEGIN { printf "scan %d: %.1f s, %d BSS %s\n", i, b - a, n, e }'
 	sleep 2
 done
 echo "scan errors from the firmware since boot: $(dmesg | grep -c 'scan_done error')"
+have wpa_cli && echo "wpa_supplicant bgscan: $(wpa_cli -i $IF get_network 0 bgscan 2>/dev/null || echo unknown)"
 
 if [ -n "$SRV" ]; then
 	if have iperf3; then

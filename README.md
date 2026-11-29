@@ -181,6 +181,10 @@ overlay/mkoverlay.sh /usr/lib/linux-image-<kver>/allwinner/sun50i-h618-orangepi-
   kernel isn't affected.
 - `uwe5622-bluetooth.service` (disabled): `sprdbt_tty` plus stock BlueZ
   `btattach`
+- `/etc/NetworkManager/conf.d/90-uwe5622.conf`: no MAC randomisation for
+  scans. The driver can't abort a firmware scan, so NetworkManager switching
+  the MAC back (interface down/up) leaves the firmware busy, and it rejects the
+  next scan. Without cached results that added about 5 s to each reconnect.
 - `/etc/modprobe.d/uwe5622.conf`: `sprdwl_ng disable_powersave=1`
   ([armbian/uwe5622#28](https://github.com/armbian/uwe5622/issues/28))
 - `/usr/sbin/uwe5622-test`: the baseline test, see below
@@ -277,5 +281,10 @@ reconnects the link, so run it from the UART console.
    debug, platform `#ifdef`s. Put kernel-version compatibility in one place.
    Build clean with `-Werror`.
 3. **Fix behaviour:** power save, interrupt-driven SDIO, recovery after a
-   firmware crash, regulatory domain, based on the test results.
+   firmware crash, regulatory domain, based on the test results. Known so far:
+   - closing the interface doesn't stop a running firmware scan, so the next
+     scan fails (`sprdwl_event_scan_done error`); this makes NetworkManager's
+     MAC randomisation cost about 5 s per reconnect
+   - `tx_addba failed, reason=1` retried and logged every 3 s, indefinitely
+   - idle latency spikes, possibly from wpa_supplicant's background scans
 4. **Optional:** a native HCI Bluetooth driver instead of the tty plus `btattach`.
