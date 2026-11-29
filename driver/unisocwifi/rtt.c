@@ -876,17 +876,6 @@ int sprdwl_ftm_abort_session(struct wiphy *wiphy,
 	return ret;
 }
 
-int sprdwl_ftm_get_responder_info(struct wiphy *wiphy,
-				  struct wireless_dev *wdev,
-				  const void *data, int len)
-{
-	struct sprdwl_vif *vif = netdev_priv(wdev->netdev);
-
-	/* get responder info */
-	wl_ndev_log(L_INFO, vif->ndev, "%s: not implemented yet\n", __func__);
-	return -ENOTSUPP;
-}
-
 int sprdwl_ftm_configure_responder(struct wiphy *wiphy,
 				   struct wireless_dev *wdev,
 				   const void *data, int data_len)
@@ -906,11 +895,5 @@ void sprdwl_ftm_init(struct sprdwl_priv *priv)
 void sprdwl_ftm_deinit(struct sprdwl_priv *priv)
 {
 	kfree(priv->ftm.ftm_res);
-}
-
-void sprdwl_ftm_stop_operations(struct sprdwl_priv *priv)
-{
-	sprdwl_ftm_session_ended(
-		priv, SPRDWL_VENDOR_ATTR_LOC_SESSION_STATUS_ABORTED);
 }
 

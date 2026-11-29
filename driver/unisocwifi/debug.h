@@ -77,9 +77,6 @@ void debug_ts_leave(enum debug_ts_index index);
 void debug_ts_show(struct seq_file *s, enum debug_ts_index index);
 
 void debug_cnt_inc(enum debug_cnt_index index);
-void debug_cnt_dec(enum debug_cnt_index index);
-void debug_cnt_add(enum debug_cnt_index index, int num);
-void debug_cnt_sub(enum debug_cnt_index index, int num);
 void debug_cnt_show(struct seq_file *s, enum debug_cnt_index index);
 
 void debug_record_add(enum debug_record_index index, int record);

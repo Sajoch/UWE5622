@@ -292,15 +292,21 @@ reconnects the link, so run it from the UART console.
    - (MAC address from the SoC serial ID: dropped, the chip's own address is fine)
 2. **Remove dead code:** in progress. Each step is verified to produce
    byte-identical modules (or, where only line numbers move, the same
-   symbols and sizes). So far, 78,000 → 53,400 lines of C:
+   symbols and sizes). So far, 78,000 → 52,150 lines of C:
    - ~~files the build doesn't use~~ (USB, PCIe, SIPC, GNSS, …, hex firmware)
    - ~~the vendor's configuration `#ifdef`s~~, resolved to this board's
      configuration; the Makefiles pass no `-D` flags any more
    - ~~`#if 0` blocks and compatibility code for kernels older than 6.12~~.
      **The driver now needs Linux 6.12 or newer** (Debian 13's kernel);
      checks for newer kernels stay.
-   - next: procfs debug interfaces, unused functions, and building clean
-     with `-Werror`
+   - ~~unused functions~~: 58 functions nothing calls (gscan, WoWLAN, GNSS
+     hooks, ring-buffer and test helpers, …) and the data only they used.
+     Found by reachability over the relocation graph from the module
+     entry points, then confirmed in the source. The driver now builds
+     **without any compiler warning**, and `build.sh` fails if one appears
+     (`ALLOW_WARNINGS=1` to override).
+   - next: the procfs debug interface (`/proc/mdbg`), which stays for now: it
+     is the only way to read firmware assert dumps
 3. **Fix behaviour:** power save, interrupt-driven SDIO, recovery after a
    firmware crash, regulatory domain, based on the test results. Known so far:
    - closing the interface doesn't stop a running firmware scan, so the next

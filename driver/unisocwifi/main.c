@@ -77,18 +77,6 @@ void sprdwl_netif_rx(struct sk_buff *skb, struct net_device *ndev)
 	local_bh_enable();
 }
 
-void sprdwl_stop_net(struct sprdwl_vif *vif)
-{
-	struct sprdwl_vif *real_vif, *tmp_vif;
-	struct sprdwl_priv *priv = vif->priv;
-
-	spin_lock_bh(&priv->list_lock);
-	list_for_each_entry_safe(real_vif, tmp_vif, &priv->vif_list, vif_node)
-		if (real_vif->ndev)
-			netif_stop_queue(real_vif->ndev);
-	spin_unlock_bh(&priv->list_lock);
-}
-
 static void sprdwl_netflowcontrl_mode(struct sprdwl_priv *priv,
 				      enum sprdwl_mode mode, bool state)
 {

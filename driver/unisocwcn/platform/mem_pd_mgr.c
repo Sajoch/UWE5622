@@ -61,18 +61,6 @@
 struct mem_pd_t mem_pd;
 struct mem_pd_meminfo_t mem_info_cp;
 
-/* return 0, no download ini; return 1, need download ini */
-unsigned int mem_pd_wifi_state(void)
-{
-	unsigned int ret = 0;
-
-	if (mem_pd.cp_version)
-		return 0;
-	ret = mem_pd.wifi_state;
-
-	return ret;
-}
-
 static unsigned int mem_pd_spinlock_lock(int id)
 {
 	int ret = 0;
@@ -301,20 +289,6 @@ static int mem_pd_power_switch(int subsys, int val)
 	return 0;
 }
 
-static int inform_cp_wifi_download(void)
-{
-	sdio_ap_int_cp0(WIFI_BIN_DOWNLOAD);
-	MEM_PD_MGR_INFO("%s\n", __func__);
-
-	return 0;
-}
-static int inform_cp_bt_download(void)
-{
-	sdio_ap_int_cp0(BT_BIN_DOWNLOAD);
-	MEM_PD_MGR_INFO("%s", __func__);
-
-	return 0;
-}
 
 static void wifi_cp_open(void)
 {
@@ -496,22 +470,6 @@ int mem_pd_save_bin(void)
 	return 0;
 }
 
-static int ap_int_cp_wifi_bin_done(int subsys)
-{
-	switch (subsys) {
-	case MARLIN_WIFI:
-		inform_cp_wifi_download();
-	break;
-	case MARLIN_BLUETOOTH:
-		inform_cp_bt_download();
-	break;
-	default:
-	return MEM_PD_ERR;
-	}
-
-	return 0;
-}
-
 static int __maybe_unused test_mem_clrear(int subsys)
 {
 	int err;
@@ -542,162 +500,6 @@ static int __maybe_unused test_mem_clrear(int subsys)
 	return 0;
 }
 
-static int mem_pd_download_mem_bin(int subsys)
-{
-	int err;
-	unsigned int addr = 0;
-	char *mem;
-	unsigned int len = 0;
-
-	MEM_PD_MGR_INFO("%s", __func__);
-	switch (subsys) {
-	case MARLIN_WIFI:
-		addr = mem_info_cp.wifi_begin_addr;
-		mem = mem_pd.wifi_mem;
-		len = mem_info_cp.wifi_size;
-		MEM_PD_MGR_INFO("%s, wifi mem download ok", __func__);
-	break;
-	case MARLIN_BLUETOOTH:
-		addr = mem_info_cp.bt_begin_addr;
-		mem = mem_pd.bt_mem;
-		len = mem_info_cp.bt_size;
-		MEM_PD_MGR_INFO("%s, bt mem download ok", __func__);
-	break;
-	default:
-		return MEM_PD_ERR;
-	}
-	err = sprdwcn_bus_direct_write(addr, mem, len);
-	if (err < 0) {
-		pr_err("%s download mem bin error:%d", __func__, err);
-		return err;
-	}
-
-	return 0;
-}
-int mem_pd_mgr(int subsys, int val)
-{
-	if (mem_pd.cp_version)
-		return 0;
-	MEM_PD_MGR_INFO("%s mem on/off", __func__);
-	if ((subsys != MARLIN_WIFI) && (subsys != MARLIN_BLUETOOTH)) {
-		MEM_PD_MGR_INFO("subsys:%d, do nothing, return ok", subsys);
-		return 0;
-	}
-	mutex_lock(&(mem_pd.mem_pd_lock));
-	switch (subsys) {
-	case MARLIN_WIFI:
-		MEM_PD_MGR_INFO("marlin wifi state:%d, subsys %d power %d",
-				mem_pd.wifi_state, subsys, val);
-		if (val) {
-			if (mem_pd.wifi_state != THREAD_DELETE) {
-				MEM_PD_MGR_INFO("wifi opened ,do nothing");
-				goto out;
-			}
-			mem_pd.wifi_state = THREAD_CREATE;
-			mem_pd_power_switch(subsys, val);
-			mem_pd_download_mem_bin(subsys);
-			/* avoid fake interrupt , and reinit */
-			reinit_completion(&(mem_pd.wifi_open_completion));
-			ap_int_cp_wifi_bin_done(subsys);
-			if (wait_for_completion_timeout(
-				&(mem_pd.wifi_open_completion),
-			msecs_to_jiffies(CP_TIMEROUT))
-			<= 0) {
-				MEM_PD_MGR_ERR("wifi creat fail");
-				goto mem_pd_err;
-			}
-			MEM_PD_MGR_INFO("cp wifi creat thread ok");
-		} else {
-			if (mem_pd.wifi_state != THREAD_CREATE) {
-				MEM_PD_MGR_INFO("wifi closed ,do nothing");
-				goto out;
-			}
-			/* avoid fake interrupt , and reinit */
-			reinit_completion(&(mem_pd.wifi_cls_cpl));
-			sprdwcn_bus_aon_writeb(0x1b0, 0x10);
-			/* instead of cp wifi delet thread ,inform sdio. */
-			if (wait_for_completion_timeout(&(mem_pd.wifi_cls_cpl),
-						msecs_to_jiffies(CP_TIMEROUT))
-			<= 0) {
-				MEM_PD_MGR_ERR("wifi delete fail");
-				goto mem_pd_err;
-			}
-			mem_pd.wifi_state = THREAD_DELETE;
-			mem_pd_power_switch(subsys, val);
-			MEM_PD_MGR_INFO("cp wifi delete thread ok");
-		}
-		break;
-	case MARLIN_BLUETOOTH:
-		MEM_PD_MGR_INFO("marlin bt state:%d, subsys %d power %d",
-				mem_pd.bt_state, subsys, val);
-		if (val) {
-			if (mem_pd.bt_state != THREAD_DELETE) {
-				MEM_PD_MGR_INFO("bt opened ,do nothing\n");
-				goto out;
-			}
-			mem_pd.bt_state = THREAD_CREATE;
-			mem_pd_power_switch(subsys, val);
-			mem_pd_download_mem_bin(subsys);
-			/* avoid fake interrupt, and reinit */
-			reinit_completion(&(mem_pd.bt_open_completion));
-			ap_int_cp_wifi_bin_done(subsys);
-		if (wait_for_completion_timeout(&(mem_pd.bt_open_completion),
-			msecs_to_jiffies(CP_TIMEROUT)) <= 0) {
-			MEM_PD_MGR_ERR("cp bt creat thread fail");
-			goto mem_pd_err;
-		}
-			MEM_PD_MGR_INFO("cp bt creat thread ok");
-		} else {
-			if (mem_pd.bt_state != THREAD_CREATE) {
-				MEM_PD_MGR_INFO("bt closed ,do nothing");
-				goto out;
-			}
-			/* avoid fake interrupt , and reinit */
-			/* reinit_completion(&(mem_pd.bt_close_completion)); */
-			if (wait_for_completion_timeout(
-				&(mem_pd.bt_close_completion),
-			msecs_to_jiffies(CP_TIMEROUT))
-				<= 0) {
-				MEM_PD_MGR_ERR("bt delete fail");
-				goto mem_pd_err;
-			}
-			mem_pd.bt_state = THREAD_DELETE;
-			mem_pd_power_switch(subsys, val);
-			MEM_PD_MGR_INFO("cp bt delete thread ok");
-		}
-		break;
-	default:
-		MEM_PD_MGR_INFO("%s switch default", __func__);
-	}
-
-out:
-		mutex_unlock(&(mem_pd.mem_pd_lock));
-
-		return 0;
-
-mem_pd_err:
-		mutex_unlock(&(mem_pd.mem_pd_lock));
-		MEM_PD_MGR_ERR("%s return error", __func__);
-
-		return -1;
-}
-int mem_pd_poweroff_deinit(void)
-{
-	if (mem_pd.cp_version)
-		return 0;
-	MEM_PD_MGR_INFO("mem_pd_chip_poweroff_deinit");
-	mem_pd.wifi_state = 0;
-	mem_pd.bt_state = 0;
-	mem_pd.cp_version = 0;
-	mem_pd.cp_mem_all_off = 0;
-	reinit_completion(&(mem_pd.wifi_open_completion));
-	reinit_completion(&(mem_pd.wifi_cls_cpl));
-	reinit_completion(&(mem_pd.bt_open_completion));
-	reinit_completion(&(mem_pd.bt_close_completion));
-	reinit_completion(&(mem_pd.save_bin_completion));
-
-	return 0;
-}
 int mem_pd_init(void)
 {
 	MEM_PD_MGR_INFO("%s enter", __func__);

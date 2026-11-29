@@ -140,42 +140,6 @@ void qos_init(struct tx_t *tx_t_list)
 		}
 	}
 }
-unsigned int qos_match_q(void *skb, int data_offset)
-{
-	int priority;
-	struct ether_header *eh;
-	qos_head_type_t data_type = SPRDWL_AC_BE;
-	unsigned char tos = 0;
-
-	if (0 == g_qos_enable)
-		return SPRDWL_AC_BE;
-	/* vo vi bk be*/
-	eh =
-	(struct ether_header *)(((struct sk_buff *)(skb))->data + data_offset);
-
-	if (cpu_to_be16(ETHER_TYPE_IP) != eh->ether_type &&
-	   cpu_to_be16(ETHER_TYPE_IPV6) != eh->ether_type) {
-		goto OUT;
-	}
-	priority = pkt_get_prio(skb, data_offset, &tos);
-	switch (priority) {
-	case prio_1:
-		data_type = SPRDWL_AC_BK;
-		break;
-	case prio_4:
-		data_type = SPRDWL_AC_VI;
-		break;
-	case prio_6:
-		data_type = SPRDWL_AC_VO;
-		break;
-	default:
-		data_type = SPRDWL_AC_BE;
-		break;
-	}
-OUT:
-	/*return data_type as qos queue index*/
-	return data_type;
-}
 
 unsigned int tid_map_to_qosindex(unsigned char tid)
 {
@@ -353,16 +317,6 @@ void update_wmmac_ts_info(u8 tsid, u8 up, u8 ac, bool status, u16 admitted_time)
 	g_sta_ts_info[tsid].ac = ac;
 	g_sta_ts_info[tsid].up = up;
 	g_sta_ts_info[tsid].admitted_time = admitted_time;
-}
-
-u16 get_wmmac_admitted_time(u8 tsid)
-{
-	u16 value = 0;
-
-	if (g_sta_ts_info[tsid].exist == true)
-		value = g_sta_ts_info[tsid].admitted_time;
-
-	return value;
 }
 
 void remove_wmmac_ts_info(u8 tsid)

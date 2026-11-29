@@ -745,29 +745,6 @@ static void hold_btwf_core(void)
 	}
 }
 
-/*
- * Debug Halting Control status Register
- * (0xe000edf0) = 0xa05f0003
- */
-static void release_btwf_core(void)
-{
-	int ret, i;
-	unsigned int reg_val;
-	unsigned int a[][2] = {
-			{ARM_DAP_REG1, 0x22000012},
-			{ARM_DAP_REG2, 0xe000edf0},
-			{ARM_DAP_REG3, 0xa05f0000} }; /* 0xa05f is a key */
-
-	for (i = 0; i < 3; i++) {
-		reg_val = a[i][1];
-		ret = sprdwcn_bus_reg_write(a[i][0], &reg_val, 4);
-		if (ret < 0) {
-			WCN_ERR("%s  error:%d\n", __func__, ret);
-			return;
-		}
-	}
-}
-
 /* Debug Exception and Monitor Control Register */
 static void set_debug_mode(void)
 {
@@ -809,65 +786,6 @@ static void set_core_reg(unsigned int index)
 			return;
 		}
 	}
-}
-
-/*
- * write_core_reg_value - write arm reg = value.
- * Example: write PC(R15)=0x12345678
- * reg_index = 15, value = 0x12345678
- */
-static void write_core_reg_value(unsigned int reg_index, unsigned int value)
-{
-	int ret, i;
-	unsigned int reg_val;
-	unsigned int a[][3] = {
-			{ARM_DAP_REG1, 0x22000012, 0x22000012},
-			{ARM_DAP_REG2, 0xe000edf8, 0xe000edf4},
-			{ARM_DAP_REG3, value, 0x10000+reg_index} };
-
-	for (i = 0; i < 3; i++) {
-		reg_val = a[i][1];
-		ret = sprdwcn_bus_reg_write(a[i][0], &reg_val, 4);
-		if (ret < 0) {
-			WCN_ERR("%s  error:%d\n", __func__, ret);
-			return;
-		}
-	}
-
-	for (i = 0; i < 2; i++) {
-		reg_val = a[i][1];
-		ret = sprdwcn_bus_reg_write(a[i][0], &reg_val, 4);
-		if (ret < 0) {
-			WCN_ERR("%s  error:%d\n", __func__, ret);
-			return;
-		}
-	}
-
-	sprdwcn_bus_reg_read(a[2][0], &reg_val, 4);
-	WCN_INFO("%s value: 0x%x, reg_value:0x%x\n", __func__, value, reg_val);
-
-	for (i = 0; i < 3; i++) {
-		reg_val = a[i][2];
-		ret = sprdwcn_bus_reg_write(a[i][0], &reg_val, 4);
-		if (ret < 0) {
-			WCN_ERR("%s  error:%d\n", __func__, ret);
-			return;
-		}
-	}
-}
-
-void sprdwcn_bus_armreg_write(unsigned int reg_index, unsigned int value)
-{
-	dap_sel_btwf_lite();
-	apb_eb_lite();
-
-	check_dap_is_ok();
-	hold_btwf_core();
-	set_debug_mode();
-	write_core_reg_value(reg_index, value);
-
-	/* make sure btwf core can run */
-	release_btwf_core();
 }
 
 /* Debug Core register Data Register */

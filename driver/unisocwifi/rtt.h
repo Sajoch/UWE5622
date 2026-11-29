@@ -513,16 +513,12 @@ int sprdwl_ftm_start_session(struct wiphy *wiphy,
 int sprdwl_ftm_abort_session(struct wiphy *wiphy,
 			     struct wireless_dev *wdev,
 			     const void *data, int data_len);
-int sprdwl_ftm_get_responder_info(struct wiphy *wiphy,
-				  struct wireless_dev *wdev,
-				  const void *data, int data_len);
 int sprdwl_ftm_configure_responder(struct wiphy *wiphy,
 				   struct wireless_dev *wdev,
 				   const void *data, int data_len);
 int sprdwl_event_ftm(struct sprdwl_vif *vif, u8 *data, u16 len);
 void sprdwl_ftm_init(struct sprdwl_priv *priv);
 void sprdwl_ftm_deinit(struct sprdwl_priv *priv);
-void sprdwl_ftm_stop_operations(struct sprdwl_priv *priv);
 
 #endif /* __SPRD_RTT_H__ */
 

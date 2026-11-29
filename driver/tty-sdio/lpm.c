@@ -36,12 +36,6 @@ static void host_wakeup_bt(void)
 	marlin_set_wakeup(MARLIN_BLUETOOTH);
 }
 
-void bt_wakeup_host(void)
-{
-	__pm_relax(tx_ws);
-	__pm_wakeup_event(rx_ws, jiffies_to_msecs(HZ * 5));
-}
-
 static ssize_t bluesleep_write_proc_btwrite(struct file *file,
 	const char __user *buffer, size_t count, loff_t *pos)
 {

@@ -125,44 +125,6 @@ unsigned int sdiohal_get_blk_size(void)
 	return p_data->blk_size ? 512 : 840;
 }
 
-void sdiohal_sdio_tx_status(void)
-{
-	struct sdiohal_data_t *p_data = sdiohal_get_data();
-	unsigned char stbba0, stbba1, stbba2, stbba3;
-	unsigned char apbrw0, apbrw1, apbrw2, apbrw3;
-	unsigned char pubint_raw4;
-	int err;
-
-	sdiohal_resume_check();
-	sdiohal_op_enter();
-	sdio_claim_host(p_data->sdio_func[FUNC_0]);
-	stbba0 = sdio_readb(p_data->sdio_func[FUNC_0],
-			    SDIOHAL_FBR_STBBA0, &err);
-	stbba1 = sdio_readb(p_data->sdio_func[FUNC_0],
-			    SDIOHAL_FBR_STBBA1, &err);
-	stbba2 = sdio_readb(p_data->sdio_func[FUNC_0],
-			    SDIOHAL_FBR_STBBA2, &err);
-	stbba3 = sdio_readb(p_data->sdio_func[FUNC_0],
-			    SDIOHAL_FBR_STBBA3, &err);
-	pubint_raw4 = sdio_readb(p_data->sdio_func[FUNC_0],
-				 SDIOHAL_FBR_PUBINT_RAW4, &err);
-	apbrw0 = sdio_readb(p_data->sdio_func[FUNC_0],
-			    SDIOHAL_FBR_APBRW0, &err);
-	apbrw1 = sdio_readb(p_data->sdio_func[FUNC_0],
-			    SDIOHAL_FBR_APBRW1, &err);
-	apbrw2 = sdio_readb(p_data->sdio_func[FUNC_0],
-			    SDIOHAL_FBR_APBRW2, &err);
-	apbrw3 = sdio_readb(p_data->sdio_func[FUNC_0],
-			    SDIOHAL_FBR_APBRW3, &err);
-	sdio_release_host(p_data->sdio_func[FUNC_0]);
-	sdiohal_op_leave();
-
-	sdiohal_info("byte:[0x%x][0x%x][0x%x][0x%x];[0x%x]\n",
-		stbba0, stbba1, stbba2, stbba3, pubint_raw4);
-	sdiohal_info("byte:[0x%x][0x%x][0x%x][0x%x]\n",
-		apbrw0, apbrw1, apbrw2, apbrw3);
-}
-
 static void sdiohal_abort(void)
 {
 	struct sdiohal_data_t *p_data = sdiohal_get_data();

@@ -149,35 +149,3 @@ void sprdwl_dequeue_msg_buf(struct sprdwl_msg_buf *msg_buf,
 	sprdwl_free_msg_buf(msg_buf, list);
 }
 
-struct sprdwl_msg_buf *sprdwl_get_msgbuf_by_data(void *data,
-						 struct sprdwl_msg_list *list)
-{
-	int find = 0;
-	struct sprdwl_msg_buf *pos;
-	struct sprdwl_msg_buf *msg_buf;
-
-	spin_lock_bh(&list->busylock);
-	list_for_each_entry_safe(msg_buf, pos,  &list->busylist, list) {
-		if (data == msg_buf->tran_data) {
-			list_del(&msg_buf->list);
-			find = 1;
-			break;
-		}
-	}
-	spin_unlock_bh(&list->busylock);
-
-	return find ? msg_buf : NULL;
-}
-
-struct sprdwl_msg_buf *sprdwl_get_tail_msg_buf(struct sprdwl_msg_list *list)
-{
-	struct sprdwl_msg_buf *msg_buf = NULL;
-
-	spin_lock_bh(&list->busylock);
-	if (!list_empty(&list->busylist))
-		msg_buf = list_last_entry(&list->busylist,
-					struct sprdwl_msg_buf, list);
-	spin_unlock_bh(&list->busylock);
-	return msg_buf;
-}
-

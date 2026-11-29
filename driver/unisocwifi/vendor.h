@@ -1895,12 +1895,8 @@ enum sprd_attr_sar_limits {
 		ATTR_SAR_LIMITS_AFTER_LAST - 1
 };
 
-void sprdwl_report_gscan_result(struct sprdwl_vif *vif,
-				u32 report_event, u8 bucketid,
-				u16 chan, s16 rssi, const u8 *buf, u16 len);
 int sprdwl_gscan_done(struct sprdwl_vif *vif, u8 bucketid);
 int sprdwl_buffer_full_event(struct sprdwl_vif *vif);
-int sprdwl_available_event(struct sprdwl_vif *vif);
 int sprdwl_vendor_report_full_scan(struct sprdwl_vif *vif,
 					struct sprdwl_gscan_result *item);
 int sprdwl_hotlist_change_event(struct sprdwl_vif *vif, u32 report_event);

@@ -25,7 +25,8 @@
 #   -c       check tools and exit
 #
 # Environment: PKGVER (package version; default from git), CROSS_COMPILE
-# (default aarch64-linux-gnu-), CC.
+# (default aarch64-linux-gnu-), CC, ALLOW_WARNINGS=1 (do not fail on
+# compiler warnings).
 #
 # Tools needed: bash, make, aarch64-linux-gnu-gcc-14 (Debian's kernel
 # Makefile asks for exactly this name; override with CC=...),
@@ -202,7 +203,14 @@ if ! make -j"$JOBS" "${make_args[@]}" modules >"$buildlog" 2>&1; then
 	die "module build failed, see $buildlog"
 fi
 grep -q 'undefined!' "$buildlog" && die "unresolved symbols, see $buildlog"
-log "$(grep -c 'warning:' "$buildlog" || true) compiler warnings (see $buildlog)"
+# The driver builds without warnings; keep it that way unless told not to
+# (a newer compiler can add warnings: ALLOW_WARNINGS=1 to build anyway).
+nwarn=$(grep -c 'warning:' "$buildlog" || true)
+if [ "$nwarn" -gt 0 ]; then
+	grep 'warning:' "$buildlog" | head -20 >&2
+	[ "${ALLOW_WARNINGS:-0}" = 1 ] || die "$nwarn compiler warnings (ALLOW_WARNINGS=1 to ignore), see $buildlog"
+	log "warning: $nwarn compiler warnings, see $buildlog"
+fi
 
 mods=(unisocwcn/uwe5622_bsp_sdio.ko unisocwifi/sprdwl_ng.ko tty-sdio/sprdbt_tty.ko)
 pkg=$work/pkg-modules

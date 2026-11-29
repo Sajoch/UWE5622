@@ -273,36 +273,6 @@ void sprdwl_dequeue_data_buf(struct sprdwl_msg_buf *msg_buf)
 	sprdwl_free_msg_buf(msg_buf, msg_buf->msglist);
 }
 
-void sprdwl_dequeue_data_list(struct mbuf_t *head, int num)
-{
-	int i;
-	struct sprdwl_msg_buf *msg_pos;
-	struct mbuf_t *mbuf_pos = NULL;
-
-	mbuf_pos = head;
-	for (i = 0; i < num; i++) {
-		msg_pos = GET_MSG_BUF(mbuf_pos);
-		/*TODO, check msg_buf after pop link*/
-		if (msg_pos == NULL ||
-		    !virt_addr_valid(msg_pos) ||
-		    !virt_addr_valid(msg_pos->skb)) {
-			wl_err("%s,%d, error! wrong sprdwl_msg_buf\n",
-			       __func__, __LINE__);
-			BUG_ON(1);
-		}
-		dev_kfree_skb(msg_pos->skb);
-		/*delete node from to_free_list*/
-		spin_lock_bh(&msg_pos->xmit_msg_list->free_lock);
-		list_del(&msg_pos->list);
-		spin_unlock_bh(&msg_pos->xmit_msg_list->free_lock);
-		/*add it to free_list*/
-		spin_lock_bh(&msg_pos->msglist->freelock);
-		list_add_tail(&msg_pos->list, &msg_pos->msglist->freelist);
-		spin_unlock_bh(&msg_pos->msglist->freelock);
-		mbuf_pos = mbuf_pos->next;
-	}
-}
-
 /* seam for tx_thread */
 static void tx_down(struct sprdwl_tx_msg *tx_msg)
 {

@@ -98,30 +98,6 @@ void debug_cnt_inc(enum debug_cnt_index index)
 	g_debug_cnt[index].cnt++;
 }
 
-void debug_cnt_dec(enum debug_cnt_index index)
-{
-	if (!check_debug_ctrl())
-		return;
-
-	g_debug_cnt[index].cnt--;
-}
-
-void debug_cnt_add(enum debug_cnt_index index, int num)
-{
-	if (!check_debug_ctrl())
-		return;
-
-	g_debug_cnt[index].cnt += num;
-}
-
-void debug_cnt_sub(enum debug_cnt_index index, int num)
-{
-	if (!check_debug_ctrl())
-		return;
-
-	g_debug_cnt[index].cnt -= num;
-}
-
 void debug_cnt_show(struct seq_file *s, enum debug_cnt_index index)
 {
 	if (!check_debug_ctrl())

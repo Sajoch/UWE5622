@@ -8,7 +8,6 @@
 
 #include <linux/device.h>
 
-bool sprd_bt_vendor_init_enabled(void);
 int sprd_bt_init(struct device *dev);
 void sprd_bt_init_invalidate(void);
 

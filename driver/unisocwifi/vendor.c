@@ -24,22 +24,6 @@
 
 #define VENDOR_SCAN_RESULT_EXPIRE	(7 * HZ)
 
-static const u8 *wpa_scan_get_ie(u8 *res, u8 ie_len, u8 ie)
-{
-	const u8 *end, *pos;
-
-	pos = res;
-	end = pos + ie_len;
-	while (pos + 1 < end) {
-		if (pos + 2 + pos[1] > end)
-			break;
-		if (pos[0] == ie)
-			return pos;
-		pos += 2 + pos[1];
-	}
-	return NULL;
-}
-
 static const struct nla_policy
 wlan_gscan_config_policy	[GSCAN_ATTR_SUBCMD_CONFIG_PARAM_MAX + 1] = {
 	[GSCAN_ATTR_SUBCMD_CONFIG_PARAM_REQUEST_ID] =	{ .type = NLA_U32 },
@@ -1463,88 +1447,6 @@ out_put_fail:
 	return -EMSGSIZE;
 }
 
-void sprdwl_report_gscan_result(struct sprdwl_vif *vif,
-				u32 report_event, u8 bucket_id,
-				u16 chan, s16 rssi, const u8 *frame, u16 len)
-{
-	struct sprdwl_priv *priv = vif->priv;
-	struct wiphy *wiphy = priv->wiphy;
-	struct ieee80211_mgmt *mgmt = (struct ieee80211_mgmt *)frame;
-	struct ieee80211_channel *channel;
-	struct sprdwl_gscan_result *gscan_res = NULL;
-	u16 capability, beacon_interval;
-	u32 freq;
-	s32 signal;
-	u64 tsf;
-	u8 *ie;
-	size_t ielen;
-	const u8 *ssid;
-	freq = ieee80211_channel_to_frequency(chan,
-					      chan <= CH_MAX_2G_CHANNEL ?
-						NL80211_BAND_2GHZ : NL80211_BAND_5GHZ);
-	channel = ieee80211_get_channel(wiphy, freq);
-	if (!channel) {
-		wl_ndev_log(L_ERR, vif->ndev, "%s invalid freq!\n", __func__);
-		return;
-	}
-	signal = rssi * 100;
-	if (!mgmt) {
-		wl_ndev_log(L_ERR, vif->ndev, "%s NULL frame!\n", __func__);
-		return;
-	}
-	ie = mgmt->u.probe_resp.variable;
-	ielen = len - offsetof(struct ieee80211_mgmt, u.probe_resp.variable);
-	/*tsf = le64_to_cpu(mgmt->u.probe_resp.timestamp);*/
-	tsf = jiffies;
-	beacon_interval = le16_to_cpu(mgmt->u.probe_resp.beacon_int);
-	capability = le16_to_cpu(mgmt->u.probe_resp.capab_info);
-	wl_ndev_log(L_DBG, vif->ndev, "   %s, %pM, channel %2u, signal %d\n",
-		   ieee80211_is_probe_resp(mgmt->frame_control)
-		   ? "proberesp" : "beacon   ", mgmt->bssid, chan, rssi);
-
-	gscan_res = kmalloc(sizeof(*gscan_res) + ielen, GFP_KERNEL);
-	if (!gscan_res)
-		return;
-	memset(gscan_res, 0x0, sizeof(struct sprdwl_gscan_result) + ielen);
-	gscan_res->channel = freq;
-	gscan_res->beacon_period = beacon_interval;
-	gscan_res->ts = tsf;
-	gscan_res->rssi = signal;
-	gscan_res->ie_length = ielen;
-	memcpy(gscan_res->bssid, mgmt->bssid, 6);
-	memcpy(gscan_res->ie_data, ie, ielen);
-
-	ssid = wpa_scan_get_ie(ie, ielen, WLAN_EID_SSID);
-	if (!ssid) {
-		wl_ndev_log(L_ERR, vif->ndev, "%s BSS: No SSID IE included for %pM!\n",
-			   __func__, mgmt->bssid);
-		goto out;
-	}
-	if (ssid[1] > 32) {
-		wl_ndev_log(L_ERR, vif->ndev, "%s BSS: Too long SSID IE for %pM!\n",
-			   __func__, mgmt->bssid);
-		goto out;
-	}
-	memcpy(gscan_res->ssid, ssid + 2, ssid[1]);
-	wl_ndev_log(L_ERR, vif->ndev, "%s %pM : %s !report_event =%d\n", __func__,
-		   mgmt->bssid, gscan_res->ssid, report_event);
-
-	if ((report_event == REPORT_EVENTS_BUFFER_FULL) ||
-	    (report_event & REPORT_EVENTS_EACH_SCAN) ||
-		(report_event & REPORT_EVENTS_FULL_RESULTS) ||
-		(report_event & REPORT_EVENTS_SIGNIFICANT_CHANGE)) {
-		sprdwl_vendor_cache_scan_result(vif, bucket_id, gscan_res);
-	} else if ((report_event & REPORT_EVENTS_HOTLIST_RESULTS_FOUND) ||
-		(report_event & REPORT_EVENTS_HOTLIST_RESULTS_LOST)) {
-		sprdwl_vendor_cache_hotlist_result(vif, gscan_res);
-	}
-
-	if (report_event & REPORT_EVENTS_FULL_RESULTS)
-		sprdwl_vendor_report_full_scan(vif, gscan_res);
-out:
-	kfree(gscan_res);
-}
-
 /*report event to upper layer when buffer is full,*/
 /*it only include event, not scan result*/
 int sprdwl_buffer_full_event(struct sprdwl_vif *vif)
@@ -1556,38 +1458,6 @@ int sprdwl_buffer_full_event(struct sprdwl_vif *vif)
 	int ret = 0;
 
 	rlen = sizeof(enum sprdwl_gscan_event);
-	payload = rlen + 0x100;
-	reply = cfg80211_vendor_event_alloc(wiphy, &vif->wdev,
-					    payload,
-		NL80211_VENDOR_SUBCMD_GSCAN_SCAN_RESULTS_AVAILABLE_INDEX,
-		GFP_KERNEL);
-	if (!reply) {
-		ret = -ENOMEM;
-		goto out;
-	}
-
-	if (nla_put_u32(reply, GSCAN_RESULTS_REQUEST_ID,
-			priv->gscan_req_id))
-		goto out_put_fail;
-
-	cfg80211_vendor_event(reply, GFP_KERNEL);
-out:
-	return ret;
-out_put_fail:
-	kfree_skb(reply);
-	WARN_ON(1);
-	return -EMSGSIZE;
-}
-
-int sprdwl_available_event(struct sprdwl_vif *vif)
-{
-	struct sprdwl_priv *priv = vif->priv;
-	struct wiphy *wiphy = priv->wiphy;
-	struct sk_buff *reply;
-	int payload, rlen;
-	int ret = 0;
-
-	rlen = sizeof(enum nl80211_vendor_subcmds_index);
 	payload = rlen + 0x100;
 	reply = cfg80211_vendor_event_alloc(wiphy, &vif->wdev,
 					    payload,

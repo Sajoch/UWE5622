@@ -126,13 +126,9 @@ typedef struct mtty_bt_wake_t {
 int woble_init(void);
 void hci_set_ap_sleep_mode(int is_shutdown, int is_resume);
 
-int mtty_bt_str_hex(char *str, uint8_t count, char *hex);
-int mtty_bt_conf_prase(char *conf_str);
-int mtty_bt_read_conf(void);
 int woble_data_recv(const unsigned char *buf, int count);
 int hci_cmd_send_sync(unsigned short opcode, struct HC_BT_HDR *py, struct HC_BT_HDR *rsp);
 
-void hci_add_device_to_wakeup_list(mtty_bt_wake_t bt_wakeup_dev);
 void hci_set_ap_start_sleep(void);
 #endif
 

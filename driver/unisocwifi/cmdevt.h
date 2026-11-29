@@ -1045,12 +1045,6 @@ int sprdwl_del_tx_ts(struct sprdwl_priv *priv, u8 vif_ctx_id, u8 tsid,
 		     const u8 *peer);
 int sprdwl_set_mc_filter(struct sprdwl_priv *priv,  u8 vif_ctx_id,
 			 u8 sub_type, u8 num, u8 *mac_addr);
-int sprdwl_set_gscan_config(struct sprdwl_priv *priv, u8 vif_ctx_id, void *data,
-			    u16 len, u8 *r_buf, u16 *r_len);
-int sprdwl_set_gscan_scan_config(struct sprdwl_priv *priv, u8 vif_ctx_id,
-				 void *data, u16 len, u8 *r_buf, u16 *r_len);
-int sprdwl_enable_gscan(struct sprdwl_priv *priv, u8 vif_ctx_id, void *data,
-			u8 *r_buf, u16 *r_len);
 int sprdwl_set_11v_feature_support(struct sprdwl_priv *priv,
 				   u8 vif_ctx_id, u16 val);
 int sprdwl_set_11v_sleep_mode(struct sprdwl_priv *priv, u8 vif_ctx_id,
@@ -1060,21 +1054,13 @@ int sprdwl_xmit_data2cmd_wq(struct sk_buff *skb, struct net_device *ndev);
 int sprdwl_send_vowifi_data_prot(struct sprdwl_priv *priv, u8 ctx_id,
 				  void *data, int len);
 void sprdwl_vowifi_data_protection(struct sprdwl_vif *vif);
-int sprdwl_get_gscan_capabilities(struct sprdwl_priv *priv, u8 vif_ctx_id,
-				  u8 *r_buf, u16 *r_len);
-int sprdwl_get_gscan_channel_list(struct sprdwl_priv *priv, u8 vif_ctx_id,
-				  void *data, u8 *r_buf, u16 *r_len);
 int sprdwl_cmd_send_recv(struct sprdwl_priv *priv,
 			 struct sprdwl_msg_buf *msg,
 			 unsigned int timeout, u8 *rbuf, u16 *rlen);
 void sprdwl_event_frame(struct sprdwl_vif *vif, u8 *data, u16 len, int flag);
 int sprdwl_send_ba_mgmt(struct sprdwl_priv *priv, u8 vif_ctx_id,
 			void *data, u16 len);
-int sprdwl_set_gscan_bssid_hotlist(struct sprdwl_priv *priv, u8 vif_ctx_id,
-			    void *data, u16 len, u8 *r_buf, u16 *r_len);
 
-int sprdwl_set_gscan_bssid_blacklist(struct sprdwl_priv *priv, u8 vif_ctx_id,
-			    void *data, u16 len, u8 *r_buf, u16 *r_len);
 int sprdwl_send_tdlsdata_use_cmd(struct sk_buff *skb,
 				  struct sprdwl_vif *vif, u8 need_cp2_rsp);
 int sprdwl_gscan_subcmd(struct sprdwl_priv *priv, u8 vif_ctx_id,
@@ -1120,7 +1106,6 @@ int sprdwl_send_data2cmd(struct sprdwl_priv *priv, u8 vif_ctx_id,
 
 void mdbg_assert_interface(char *str);
 void sprdwl_set_tlv_elmt(u8 *addr, u16 type, u16 len, u8 *data);
-int sprdwl_set_wowlan(struct sprdwl_priv *priv, int subcmd, void *pad, int pad_len);
 int sprdwl_set_if_down(struct net_device *ndev);
 /* -Wmissing-prototypes: cross-file declarations */
 void sprdwl_cancel_scan(struct sprdwl_vif *vif);

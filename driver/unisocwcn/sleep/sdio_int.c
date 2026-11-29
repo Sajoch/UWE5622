@@ -26,11 +26,6 @@ static inline int sdio_pub_int_clr0(unsigned char int_sts0)
 			int_sts0);
 }
 
-bool sdio_get_power_notify(void)
-{
-	return sdio_power_notify;
-}
-
 void sdio_record_power_notify(bool notify_cb_sts)
 {
 	sdio_power_notify = notify_cb_sts;

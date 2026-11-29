@@ -15,6 +15,5 @@
 
 int mdbg_dump_mem(void);
 int dump_arm_reg(void);
-void sprdwcn_bus_armreg_write(unsigned int reg_index, unsigned int value);
 
 #endif

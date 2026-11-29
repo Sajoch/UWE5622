@@ -110,7 +110,6 @@ struct sdio_int_t {
 };
 
 /* add start, for power save handle */
-bool sdio_get_power_notify(void);
 void sdio_record_power_notify(bool notify_cb_sts);
 void sdio_wait_pub_int_done(void);
 /* add end */

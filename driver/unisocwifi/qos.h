@@ -205,7 +205,6 @@ static inline u8 qos_index_2_tid(unsigned int qos_index)
 
 extern struct qos_map_set g_11u_qos_map;
 void qos_init(struct tx_t *qos);
-unsigned int qos_match_q(void *skb, int data_offset);
 void qos_enable(int flag);
 unsigned int pkt_get_prio(void *skb, int data_offset, unsigned char *tos);
 int get_list_num(struct list_head *list);
@@ -220,7 +219,6 @@ unsigned int map_priority_to_edca_ac(int priority);
 void update_wmmac_ts_info(u8 tsid, u8 up, u8 ac, bool status, u16 admitted_time);
 void remove_wmmac_ts_info(u8 tsid);
 void update_admitted_time(struct sprdwl_priv *priv, u8 tsid, u16 medium_time, bool increase);
-u16 get_wmmac_admitted_time(u8 tsid);
 void reset_wmmac_parameters(struct sprdwl_priv *priv);
 void update_wmmac_edcaftime_timeout(struct timer_list *t);
 void update_wmmac_vo_timeout(unsigned long data);

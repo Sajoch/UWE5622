@@ -48,11 +48,6 @@ bool mdbg_rx_count_change(void)
 	}
 }
 
-int mdbg_read_release(unsigned int fifo_id)
-{
-	return 0;
-}
-
 long mdbg_content_len(void)
 {
 	if (unlikely(!ring_dev))

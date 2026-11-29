@@ -352,12 +352,6 @@ struct combin_img_info {
 	unsigned int size;			/* image size */
 };
 
-/* get wcn module hardware interface type. */
-enum wcn_hw_type wcn_get_hw_if_type(void)
-{
-	return HW_TYPE_SDIO;
-}
-EXPORT_SYMBOL_GPL(wcn_get_hw_if_type);
 
 unsigned long marlin_get_power_state(void)
 {
@@ -540,15 +534,6 @@ EXPORT_SYMBOL_GPL(wcn_get_chip_name);
 #define SDIO_DEVICE_ID_PATH0 ("/sys/bus/sdio/devices/mmc0:8800:1/uevent")
 #define SDIO_DEVICE_ID_PATH1 ("/sys/bus/sdio/devices/mmc1:8800:1/uevent")
 #define SDIO_DEVICE_ID_PATH2 ("/sys/bus/sdio/devices/mmc2:8800:1/uevent")
-int marlin_get_wcn_module_vendor(void)
-{
-	int ret = 0;
-
-
-	/* unisoc module */
-	return ret;
-}
-EXPORT_SYMBOL_GPL(marlin_get_wcn_module_vendor);
 
 /* return number of marlin antennas
  * MARLIN_TWO_ANT; MARLIN_THREE_ANT; ...
@@ -1071,23 +1056,6 @@ static void marlin_release_firmware(struct marlin_firmware *mfirmware)
 			vfree(mfirmware->priv);
 		kfree(mfirmware);
 	}
-}
-
-int wcn_gnss_ops_register(struct sprdwcn_gnss_ops *ops)
-{
-	if (gnss_ops) {
-		WARN_ON(1);
-		return -EBUSY;
-	}
-
-	gnss_ops = ops;
-
-	return 0;
-}
-
-void wcn_gnss_ops_unregister(void)
-{
-	gnss_ops = NULL;
 }
 
 static char *gnss_load_firmware_data(unsigned long int imag_size)
@@ -1764,17 +1732,7 @@ static int marlin_write_cali_data(void)
 
 }
 
-enum wcn_clock_type wcn_get_xtal_26m_clk_type(void)
-{
-	return marlin_dev->clk_xtal_26m.type;
-}
-EXPORT_SYMBOL_GPL(wcn_get_xtal_26m_clk_type);
 
-enum wcn_clock_mode wcn_get_xtal_26m_clk_mode(void)
-{
-	return marlin_dev->clk_xtal_26m.mode;
-}
-EXPORT_SYMBOL_GPL(wcn_get_xtal_26m_clk_mode);
 
 static int spi_read_rf_reg(unsigned int addr, unsigned int *data)
 {
@@ -2607,29 +2565,6 @@ static int gnss_powerdomain_close(void)
 	return 0;
 }
 
-int open_power_ctl(void)
-{
-	marlin_dev->no_power_off = 0;
-	clear_bit(WCN_AUTO, &marlin_dev->power_state);
-
-	return 0;
-}
-EXPORT_SYMBOL_GPL(open_power_ctl);
-
-void marlin_schedule_download_wq(void)
-{
-	unsigned long timeleft;
-
-	marlin_dev->wifi_need_download_ini_flag = 0;
-	schedule_work(&marlin_dev->download_wq);
-	timeleft = wait_for_completion_timeout(
-		&marlin_dev->download_done,
-		msecs_to_jiffies(POWERUP_WAIT_MS));
-	if (!timeleft) {
-		WCN_ERR("marlin download timeout\n");
-	}
-
-}
 
 static int marlin_set_power(int subsys, int val)
 {
@@ -2872,14 +2807,6 @@ void marlin_power_off(enum marlin_sub_sys subsys)
 	marlin_set_power(subsys, false);
 }
 
-int marlin_get_power(enum marlin_sub_sys subsys)
-{
-	if (subsys == MARLIN_ALL)
-		return marlin_dev->power_state != 0;
-	else
-		return test_bit(subsys, &marlin_dev->power_state);
-}
-EXPORT_SYMBOL_GPL(marlin_get_power);
 
 bool marlin_get_download_status(void)
 {

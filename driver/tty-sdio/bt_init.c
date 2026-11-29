@@ -80,11 +80,6 @@ struct ini_config {
 static DEFINE_MUTEX(sprd_bt_init_lock);
 static bool sprd_bt_initialized;
 
-bool sprd_bt_vendor_init_enabled(void)
-{
-	return vendor_init;
-}
-
 void sprd_bt_init_invalidate(void)
 {
 	mutex_lock(&sprd_bt_init_lock);

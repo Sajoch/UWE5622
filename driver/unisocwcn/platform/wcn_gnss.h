@@ -19,7 +19,5 @@ struct sprdwcn_gnss_ops {
 	void (*set_file_path)(char *buf);
 	int (*wait_gnss_boot)(void);
 };
-int wcn_gnss_ops_register(struct sprdwcn_gnss_ops *ops);
-void wcn_gnss_ops_unregister(void);
 
 #endif

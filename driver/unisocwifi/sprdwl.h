@@ -399,7 +399,6 @@ void clean_scan_list(struct sprdwl_vif *vif);
 extern struct sprdwl_priv *g_sprdwl_priv;
 
 void sprdwl_netif_rx(struct sk_buff *skb, struct net_device *ndev);
-void sprdwl_stop_net(struct sprdwl_vif *vif);
 void sprdwl_net_flowcontrl(struct sprdwl_priv *priv,
 			   enum sprdwl_mode mode, bool state);
 
