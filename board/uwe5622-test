@@ -151,14 +151,18 @@ if [ "$RECONNECT" = 1 ]; then
 		echo "link NOT back after 60 s"
 	fi
 	if have journalctl && have nmcli; then
-		echo "phases (NetworkManager journal):"
-		journalctl -q -u NetworkManager --since "$jsince" -o short-precise |
-			grep -E "set-hw-addr|supplicant interface state|new lease|Activation: successful" |
-			sed -E 's/^[A-Z][a-z]{2} [0-9]+ ([0-9:.]+) [^ ]+ NetworkManager\[[0-9]+\]: <[a-z]+> +\[[0-9.]+\] /  \1 /' |
-			grep -v p2p-dev
-		echo "firmware scan errors during reconnect:"
-		dmesg | awk -v m="$dmesg_mark" '{t=$0; sub(/^\[ */,"",t); split(t,a,"]"); if (a[1]+0 >= m) print}' |
-			grep -c 'scan_done error' || true
+		# NetworkManager steps and the driver's scan / MAC messages on
+		# one timeline (short-precise timestamps sort as text).
+		echo "phases (NetworkManager + kernel, from the journal):"
+		{
+			journalctl -q -u NetworkManager --since "$jsince" -o short-precise |
+				grep -E "set-hw-addr|supplicant interface state|new lease|Activation: successful" |
+				grep -v p2p-dev
+			journalctl -q -k --since "$jsince" -o short-precise |
+				grep -E "scan_done|set random mac|sprdwl_scan|abort"
+		} | sort -k3,3 |
+			sed -E 's/^[A-Z][a-z]{2} [0-9]+ ([0-9:.]+) [^ ]+ ([^:]+): (<[a-z]+> +\[[0-9.]+\] )?/  \1 \2: /'
+		echo "firmware scan errors during reconnect: $(journalctl -q -k --since "$jsince" | grep -c 'scan_done error')"
 	fi
 fi
 
