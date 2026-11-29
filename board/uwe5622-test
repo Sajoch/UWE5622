@@ -86,6 +86,17 @@ else
 	echo "no default gateway on $IF; skipping ping"
 fi
 
+sec "scan duration (3 full scans while connected)"
+for i in 1 2 3; do
+	t0=$(date +%s.%N)
+	n=$(iw dev $IF scan 2>&1 | grep -c '^BSS ')
+	t1=$(date +%s.%N)
+	awk -v a="$t0" -v b="$t1" -v n="$n" -v i="$i" \
+		'BEGIN { printf "scan %d: %.1f s, %d BSS\n", i, b - a, n }'
+	sleep 2
+done
+echo "scan errors from the firmware since boot: $(dmesg | grep -c 'scan_done error')"
+
 if [ -n "$SRV" ]; then
 	if have iperf3; then
 		# iperf3 -s serves one test at a time and can refuse the next
@@ -113,6 +124,7 @@ fi
 
 if [ "$RECONNECT" = 1 ]; then
 	sec "reconnect"
+	jsince=$(date '+%Y-%m-%d %H:%M:%S')
 	start=$(date +%s.%N)
 	if have nmcli && nmcli -t -f DEVICE,STATE dev | grep -q "^$IF:connected"; then
 		con=$(nmcli -t -f GENERAL.CONNECTION dev show $IF | cut -d: -f2-)
@@ -137,6 +149,16 @@ if [ "$RECONNECT" = 1 ]; then
 		awk -v a="$start" -v b="$end" 'BEGIN { printf "link back after %.1f s\n", b - a }'
 	else
 		echo "link NOT back after 60 s"
+	fi
+	if have journalctl && have nmcli; then
+		echo "phases (NetworkManager journal):"
+		journalctl -q -u NetworkManager --since "$jsince" -o short-precise |
+			grep -E "set-hw-addr|supplicant interface state|new lease|Activation: successful" |
+			sed -E 's/^[A-Z][a-z]{2} [0-9]+ ([0-9:.]+) [^ ]+ NetworkManager\[[0-9]+\]: <[a-z]+> +\[[0-9.]+\] /  \1 /' |
+			grep -v p2p-dev
+		echo "firmware scan errors during reconnect:"
+		dmesg | awk -v m="$dmesg_mark" '{t=$0; sub(/^\[ */,"",t); split(t,a,"]"); if (a[1]+0 >= m) print}' |
+			grep -c 'scan_done error' || true
 	fi
 fi
 
